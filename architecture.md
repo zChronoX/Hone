@@ -1,6 +1,6 @@
 # Hone (`hone-mcp`) — Architecture Document
 
-> **Document status:** v1.1 (Living Document — Phase 0 Complete)  
+> **Document status:** v1.2 (Living Document — Phase 1 Complete)  
 > **Purpose:** Define the vision, technical decisions, system architecture, known limitations, and incremental roadmap for **Hone**, an MCP server dedicated to turning underspecified prompts into high-precision technical and design specifications.  
 > **Repository policy:** All repository documentation, code, comments, logs, configuration, and commit messages are written in clean, professional English, with zero emojis anywhere in source files, comments, or runtime logs.
 
@@ -34,7 +34,7 @@ In day-to-day work with advanced LLMs — especially across software engineering
 * **Decision:** Implement the MCP server entirely in **TypeScript** using the modular **`@modelcontextprotocol/server` v2** (`^2.4.0`) SDK and **Zod v4** (`^4.x`), reserving **Python** for a standalone offline directory (`evals/`) used exclusively for quality benchmarks and regression evaluations.
 * **Rationale:**
   * Immediate distribution via `npx hone-mcp` without requiring users to manage a Python virtualenv or dual runtime.
-  * Full alignment with the **`2026-07-28` MCP specification** (stateless core and Multi Round-Trip Requests for server-initiated interactions). Version and transport negotiation are delegated directly to `@modelcontextprotocol/server` v2 rather than custom protocol shims, while client capability differences are handled cleanly at the application layer by the Dual-Path Interaction Adapter (Section 4.5).
+  * Full alignment with the **`2026-07-28` MCP specification** (stateless core and Multi Round-Trip Requests for server-initiated interactions). The stdio entry point uses `serveStdio(() => createHoneServer())` from `@modelcontextprotocol/server/stdio`, which negotiates both `2025`-era (`initialize`) and `2026-07-28` (`server/discover` + `_meta` envelope) clients automatically without custom protocol shims, while client capability differences are handled cleanly at the application layer by the Dual-Path Interaction Adapter (Section 4.5).
   * Standard Schema support with **Zod v4**, leveraging native `z.toJSONSchema()` (targeting `draft-2020-12`) for type-safe JSON Schema generation in Elicitation forms without external `zod-to-json-schema` dependencies.
   * Same ecosystem as modern IDE tooling and ready for future UI evolutions (such as MCP Apps).
 * **Trade-offs accepted:** Cannot run Python ML/NLP libraries directly at runtime on the user's machine.
@@ -91,7 +91,7 @@ The server exposes a coherent entry point (health check tool `ping`, primary too
   * *Secondary / reversible* -> resolved with declared defaults or delegated to *Intentional Freedom Spaces*.
 
 ### 4.5 Interaction Adapter (Dual Path: Native Elicitation + Stateless Fallback)
-* **Path A — Native Elicitation:** When the client advertises the `elicitation` capability, the server dynamically builds a **flat JSON Schema** (`requestedSchema`) compatible with MCP Form-Mode constraints: primitive fields and flat `enum` or SEP-1330 `oneOf` (`const` + `title`) choices only, with no nested objects or non-standard JSON Schema keys. Option trade-offs are encoded concisely inside each option's `title` (`"<Label> — <Trade-off summary>"`) or field `description`, alongside declared defaults and an optional `custom_notes` string field. Explicitly handles `decline` and `cancel` outcomes (such as unattended Copilot Autopilot runs).
+* **Path A — Native Elicitation:** Form-mode capability detection inspects `ctx.mcpReq.envelope?.[CLIENT_CAPABILITIES_META_KEY] ?? server.server.getClientCapabilities()`, accepting `elicitation: { form: {} }` or bare `elicitation: {}` while excluding URL-only `elicitation: { url: {} }` so non-form clients transition cleanly to Path B without triggering `-32021` capability errors. When form mode is supported, the server dynamically builds a **flat JSON Schema** (`requestedSchema`) compatible with MCP Form-Mode constraints: primitive fields and flat `enum` or SEP-1330 `oneOf` (`const` + `title`) choices only, with no nested objects or non-standard JSON Schema keys. Option trade-offs are encoded concisely inside each option's `title` (`"<Label> — <Trade-off summary>"`) or field `description`, alongside declared defaults and an optional `custom_notes` string field. Rather than the deprecated push `elicitInput()` method, the handler returns `inputRequired({ inputRequests: { clarification: inputRequired.elicit({ mode: "form", message, requestedSchema }) } })` and reads re-entry responses via `inputResponse(ctx.mcpReq.inputResponses, "clarification")`, supporting both native `2026-07-28` Multi Round-Trip Requests and automatic `2025`-era `elicitation/create` round-trips via the SDK shim. Explicitly handles `accept`, `decline`, and `cancel` outcomes (such as unattended Copilot Autopilot runs).
 * **Path B — Stateless Conversational Fallback & Anti-Loop Guard:** When `elicitation` is unsupported, declined, or cancelled, the tool returns a structured `needs_clarification` payload containing the compact list of filtered questions (with options, trade-offs, and defaults) and exact instructions for the host model to ask the user in a single message, then re-invoke `refine_prompt` passing the collected responses in `answers`. **Anti-Loop Rule:** If `refine_prompt` is called with `answers` present (even partial or empty) or `skip_questions: true`, the server never emits a second `needs_clarification` response and deterministically closes any remaining open slots using declared defaults.
 
 ### 4.6 Spec Synthesizer
@@ -199,12 +199,12 @@ Each phase produces a verifiable deliverable before moving on. Newly discovered 
   * Configure portable `.mcp.json` at workspace root and verify end-to-end connection on VS Code with Copilot.
 * **Exit criteria:** Tools appear in VS Code, can be invoked from chat, and respond cleanly.
 
-### Phase 1 — Protocol Skeleton & Dual Interaction Path (Elicitation + Fallback)
+### Phase 1 — Protocol Skeleton & Dual Interaction Path (Elicitation + Fallback) `[Completed]`
 * **Goal:** Validate the core interaction loop before authoring full Domain Packs.
 * **Activities:**
-  * Define full I/O schemas for `refine_prompt` (including host pre-extraction parameters, `answers`, and `skip_questions` anti-loop flag).
-  * Implement `elicitation.ts`: flat JSON Schema builder, `accept` / `decline` / `cancel` handling, and automatic `needs_clarification` fallback.
-  * Register the three slash-prompts (`refine-auto`, `refine-quick`, `refine-deep`).
+  * Define full I/O schemas for `refine_prompt` (including host pre-extraction parameters, `answers`, `custom_notes`, and `skip_questions` anti-loop flag).
+  * Implement `elicitation.ts`: flat JSON Schema builder using `inputRequired.elicit` / `inputResponse`, granular form capability check, `accept` / `decline` / `cancel` handling, and automatic `needs_clarification` fallback.
+  * Register the three slash-prompts (`refine-auto`, `refine-quick`, `refine-deep`) and switch stdio entry point to `serveStdio`.
 * **Exit criteria:** Native Elicitation form renders in VS Code with multiple-choice options and free-text notes; when Elicitation is disabled or cancelled, conversational fallback completes the cycle cleanly without looping.
 
 ### Phase 2 — Workspace Context Discovery & Triage Engine

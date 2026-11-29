@@ -6,7 +6,12 @@ Lightweight TypeScript MCP server that turns underspecified prompts into high-pr
 
 See [architecture.md](./architecture.md) for the living architecture document, design decisions (ADRs), and phased roadmap.
 
-**Current status:** Phase 0 (Foundations and Environment Setup).
+**Current status:** Phase 1 (Protocol Skeleton & Dual Interaction Path).
+
+## Capabilities
+
+* **Tools:** `ping` (connectivity check), `refine_prompt` (dual-path Elicitation form + stateless conversational fallback across `auto`, `quick`, and `deep` modes).
+* **Prompts:** `refine-auto`, `refine-quick`, `refine-deep`.
 
 ## Requirements
 

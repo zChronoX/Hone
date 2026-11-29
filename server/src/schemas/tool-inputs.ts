@@ -10,6 +10,75 @@ export const OperatingModeSchema = z.enum(OPERATING_MODES);
 export type OperatingMode = z.infer<typeof OperatingModeSchema>;
 
 /**
+ * Supported domain identifiers across the planned Domain Pack ecosystem.
+ */
+export const DOMAIN_IDS = [
+  "coding-architecture",
+  "ui-ux-design",
+  "debug-refactor-review",
+  "product-api-spec",
+  "general-catchall",
+] as const;
+
+export const DomainIdSchema = z.enum(DOMAIN_IDS);
+
+export type DomainId = z.infer<typeof DomainIdSchema>;
+
+/**
+ * Priority tiers used when ranking unresolved clarification slots.
+ */
+export const SLOT_PRIORITIES = ["critical", "high", "optional"] as const;
+
+export const SlotPrioritySchema = z.enum(SLOT_PRIORITIES);
+
+export type SlotPriority = z.infer<typeof SlotPrioritySchema>;
+
+/**
+ * Minimum interactive mode required before surfacing a clarification question.
+ */
+export const QUESTION_MIN_MODES = ["quick", "deep"] as const;
+
+export const QuestionMinModeSchema = z.enum(QUESTION_MIN_MODES);
+
+export type QuestionMinMode = z.infer<typeof QuestionMinModeSchema>;
+
+/**
+ * Single selectable choice for a clarification slot, paired with an explicit trade-off note.
+ */
+export const ClarificationOptionSchema = z.object({
+  value: z.string().trim().min(1),
+  label: z.string().trim().min(1),
+  tradeoff_note: z.string().trim().min(1),
+});
+
+export type ClarificationOption = z.infer<typeof ClarificationOptionSchema>;
+
+/**
+ * Strongly typed clarification question definition consumed by the Interaction Adapter.
+ */
+export const ClarificationQuestionSchema = z.object({
+  id: z.string().trim().min(1),
+  label: z.string().trim().min(1),
+  priority: SlotPrioritySchema,
+  mode_min: QuestionMinModeSchema,
+  question: z.string().trim().min(1),
+  options: z.tuple([ClarificationOptionSchema]).rest(ClarificationOptionSchema),
+  default: z.string().trim().min(1),
+  allow_creative_freedom: z.boolean(),
+});
+
+export interface ClarificationQuestion {
+  readonly id: string;
+  readonly label: string;
+  readonly priority: SlotPriority;
+  readonly mode_min: QuestionMinMode;
+  readonly question: string;
+  readonly options: readonly [ClarificationOption, ...ClarificationOption[]];
+  readonly default: string;
+  readonly allow_creative_freedom: boolean;
+}
+
+/**
  * Input schema for the `ping` connectivity verification tool.
  */
 export const PingInputSchema = z.object({
@@ -23,17 +92,67 @@ export const PingInputSchema = z.object({
 });
 
 /**
- * Phase 0 stub input schema for the primary `refine_prompt` tool.
+ * Full Phase 1 input schema for the primary `refine_prompt` tool.
  */
-export const RefinePromptStubInputSchema = z.object({
+export const RefinePromptInputSchema = z.object({
   prompt: z
     .string()
     .trim()
     .min(1)
     .describe("Raw underspecified user prompt to refine into a structured specification."),
   mode: OperatingModeSchema.default("quick").describe(
-    "Refinement depth: auto (zero-interruption defaults), quick (2-4 high-impact questions), or deep (full spec interview).",
+    "Refinement depth: auto (zero-interruption defaults), quick (2-4 high-impact questions), or deep (comprehensive specification interview).",
   ),
+  workspace_path: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Optional path to the active project workspace."),
+  detected_domain: DomainIdSchema.optional().describe(
+    "Optional domain hint pre-classified by the host LLM.",
+  ),
+  already_specified_facts: z
+    .array(z.string().trim().min(1))
+    .max(30)
+    .optional()
+    .describe(
+      "Optional list of concrete facts, technologies, or requirements already explicitly stated in the prompt.",
+    ),
+  detected_constraints: z
+    .array(z.string().trim().min(1))
+    .max(30)
+    .optional()
+    .describe(
+      "Optional list of hard constraints (stack, security, compatibility, performance) already stated in the prompt.",
+    ),
+  answers: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe(
+      "Map of question IDs to selected option values or custom answers collected during conversational fallback.",
+    ),
+  custom_notes: z
+    .string()
+    .trim()
+    .max(2000)
+    .optional()
+    .describe("Optional free-form user notes or custom overrides collected alongside answers."),
+  skip_questions: z
+    .boolean()
+    .optional()
+    .describe(
+      "When true, bypasses interactive clarification and resolves open slots with recommended defaults.",
+    ),
+});
+
+export type RefinePromptInput = z.infer<typeof RefinePromptInputSchema>;
+
+/**
+ * Argument schema shared by the `/refine-auto`, `/refine-quick`, and `/refine-deep` prompts.
+ */
+export const RefinePromptSlashArgsSchema = z.object({
+  prompt: z.string().trim().min(1).describe("Raw prompt or feature idea to refine."),
   workspace_path: z
     .string()
     .trim()

@@ -11,7 +11,7 @@ interface TextContentItem {
   text: string;
 }
 
-function extractFirstTextJson(content: unknown): Record<string, unknown> {
+function extractFirstText(content: unknown): string {
   if (!Array.isArray(content) || content.length === 0) {
     throw new Error("Expected non-empty content array from tool result.");
   }
@@ -19,10 +19,14 @@ function extractFirstTextJson(content: unknown): Record<string, unknown> {
   if (first === undefined || first.type !== "text") {
     throw new Error("Expected first content item to have type 'text'.");
   }
-  return JSON.parse(first.text) as Record<string, unknown>;
+  return first.text;
 }
 
-describe("Hone MCP server (in-memory transport)", () => {
+function extractFirstTextJson(content: unknown): Record<string, unknown> {
+  return JSON.parse(extractFirstText(content)) as Record<string, unknown>;
+}
+
+describe("Hone MCP server tools and slash-prompts (in-memory transport)", () => {
   let server: ReturnType<typeof createHoneServer>;
   let client: Client;
 
@@ -53,6 +57,47 @@ describe("Hone MCP server (in-memory transport)", () => {
     expect(refineTool?.inputSchema).toBeDefined();
   });
 
+  it("registers refine-auto, refine-quick, and refine-deep slash-prompts", async () => {
+    const promptsResult = await client.listPrompts();
+    const promptNames = promptsResult.prompts.map((prompt) => prompt.name).sort();
+
+    expect(promptNames).toEqual(["refine-auto", "refine-deep", "refine-quick"]);
+
+    const quickPrompt = promptsResult.prompts.find((prompt) => prompt.name === "refine-quick");
+    const promptArg = quickPrompt?.arguments?.find((arg) => arg.name === "prompt");
+    const workspaceArg = quickPrompt?.arguments?.find((arg) => arg.name === "workspace_path");
+    expect(promptArg?.required).toBe(true);
+    expect(workspaceArg?.required).toBe(false);
+  });
+
+  it("renders prompt messages for refine-auto, refine-quick, and refine-deep", async () => {
+    const modes = [
+      { name: "refine-auto", mode: "auto" },
+      { name: "refine-quick", mode: "quick" },
+      { name: "refine-deep", mode: "deep" },
+    ] as const;
+
+    for (const entry of modes) {
+      const result = await client.getPrompt({
+        name: entry.name,
+        arguments: {
+          prompt: "Build a billing dashboard",
+          workspace_path: "/tmp/billing-app",
+        },
+      });
+
+      expect(result.messages).toHaveLength(1);
+      const firstMessage = result.messages[0];
+      expect(firstMessage?.role).toBe("user");
+      expect(firstMessage?.content.type).toBe("text");
+      if (firstMessage?.content.type === "text") {
+        expect(firstMessage.content.text).toContain(`mode: "${entry.mode}"`);
+        expect(firstMessage.content.text).toContain("Build a billing dashboard");
+        expect(firstMessage.content.text).toContain('workspace_path: "/tmp/billing-app"');
+      }
+    }
+  });
+
   it("responds to ping without arguments and echoes optional message", async () => {
     const bareResult = await client.callTool({
       name: "ping",
@@ -68,44 +113,41 @@ describe("Hone MCP server (in-memory transport)", () => {
 
     const echoResult = await client.callTool({
       name: "ping",
-      arguments: { message: "phase-0-check" },
+      arguments: { message: "phase-1-check" },
     });
     expect(echoResult.isError).toBeFalsy();
     expect(extractFirstTextJson(echoResult.content)).toEqual({
       status: "ok",
       server: SERVER_NAME,
       version: SERVER_VERSION,
-      echo: "phase-0-check",
+      echo: "phase-1-check",
     });
   });
 
-  it("executes refine_prompt stub with default quick mode and explicit parameters", async () => {
-    const defaultResult = await client.callTool({
+  it("synthesizes a 5-section specification immediately in auto mode", async () => {
+    const result = await client.callTool({
       name: "refine_prompt",
       arguments: {
         prompt: "Build an analytics dashboard",
-      },
-    });
-    expect(defaultResult.isError).toBeFalsy();
-    const defaultPayload = extractFirstTextJson(defaultResult.content);
-    expect(defaultPayload["status"]).toBe("stub_ready");
-    expect(defaultPayload["phase"]).toBe(0);
-    expect(defaultPayload["mode"]).toBe("quick");
-    expect(defaultPayload["prompt_length"]).toBe("Build an analytics dashboard".length);
-    expect(typeof defaultPayload["resolved_workspace"]).toBe("string");
-
-    const explicitResult = await client.callTool({
-      name: "refine_prompt",
-      arguments: {
-        prompt: "Design REST API for billing",
-        mode: "deep",
+        mode: "auto",
         workspace_path: "/tmp/demo-workspace",
+        detected_domain: "ui-ux-design",
+        already_specified_facts: ["React web client"],
+        detected_constraints: ["Must meet WCAG AA contrast"],
       },
     });
-    expect(explicitResult.isError).toBeFalsy();
-    const explicitPayload = extractFirstTextJson(explicitResult.content);
-    expect(explicitPayload["mode"]).toBe("deep");
-    expect(explicitPayload["resolved_workspace"]).toBe("/tmp/demo-workspace");
+
+    expect(result.isError).toBeFalsy();
+    const markdown = extractFirstText(result.content);
+    expect(markdown).toContain("## 1. Objective & Detected Context");
+    expect(markdown).toContain("## 2. Hard Constraints");
+    expect(markdown).toContain("## 3. Decisions & Accepted Trade-offs");
+    expect(markdown).toContain("## 4. Intentional Freedom Spaces");
+    expect(markdown).toContain("## 5. Edge Cases, Acceptance Criteria & Review Checklist");
+    expect(markdown).toContain("`auto_mode`");
+    expect(markdown).toContain("/tmp/demo-workspace");
+    expect(markdown).toContain("React web client");
+    expect(markdown).toContain("Must meet WCAG AA contrast");
   });
 
   it("rejects empty or whitespace-only prompts in refine_prompt", async () => {
@@ -119,12 +161,12 @@ describe("Hone MCP server (in-memory transport)", () => {
   });
 });
 
-describe("Hone MCP server (stdio transport)", () => {
-  it("completes JSON-RPC handshake and tool call over real stdio without stdout pollution", async () => {
-    const currentDir = path.dirname(fileURLToPath(import.meta.url));
-    const serverRoot = path.resolve(currentDir, "..");
-    const entryScript = path.join(serverRoot, "src", "index.ts");
+describe("Hone MCP server (serveStdio dual-era integration)", () => {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const serverRoot = path.resolve(currentDir, "..");
+  const entryScript = path.join(serverRoot, "src", "index.ts");
 
+  it("supports 2025-era initialize handshake, prompts, and form elicitation over stdio", async () => {
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: ["--import", "tsx", entryScript],
@@ -132,27 +174,81 @@ describe("Hone MCP server (stdio transport)", () => {
       stderr: "pipe",
     });
 
-    const client = new Client({
-      name: "hone-stdio-test-client",
-      version: "0.1.0",
-    });
+    const client = new Client(
+      { name: "hone-stdio-2025-client", version: "0.1.0" },
+      { capabilities: { elicitation: { form: {} } } },
+    );
+
+    client.setRequestHandler("elicitation/create", async () => ({
+      action: "accept",
+      content: {
+        delivery_scope: "mvp-focused",
+        architecture_posture: "modular-clean",
+        verification_depth: "smoke-tests",
+        custom_notes: "Use zero external runtime dependencies",
+      },
+    }));
 
     try {
       await client.connect(transport);
-      const tools = await client.listTools();
-      expect(tools.tools.map((tool) => tool.name)).toContain("ping");
+      const prompts = await client.listPrompts();
+      expect(prompts.prompts.map((prompt) => prompt.name)).toContain("refine-quick");
 
-      const pingResult = await client.callTool({
-        name: "ping",
-        arguments: { message: "stdio-ok" },
+      const result = await client.callTool({
+        name: "refine_prompt",
+        arguments: {
+          prompt: "Create a CLI log parser",
+          mode: "quick",
+        },
       });
-      expect(pingResult.isError).toBeFalsy();
-      expect(extractFirstTextJson(pingResult.content)).toEqual({
-        status: "ok",
-        server: SERVER_NAME,
-        version: SERVER_VERSION,
-        echo: "stdio-ok",
+      expect(result.isError).toBeFalsy();
+      const markdown = extractFirstText(result.content);
+      expect(markdown).toContain("Focused MVP");
+      expect(markdown).toContain("Use zero external runtime dependencies");
+    } finally {
+      await client.close();
+      await transport.close();
+    }
+  });
+
+  it("supports 2026-07-28 modern negotiation and MRTR form elicitation over stdio", async () => {
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ["--import", "tsx", entryScript],
+      cwd: serverRoot,
+      stderr: "pipe",
+    });
+
+    const client = new Client(
+      { name: "hone-stdio-2026-client", version: "0.1.0" },
+      {
+        capabilities: { elicitation: { form: {} } },
+        versionNegotiation: { mode: { pin: "2026-07-28" } },
+      },
+    );
+
+    client.setRequestHandler("elicitation/create", async () => ({
+      action: "accept",
+      content: {
+        delivery_scope: "production-complete",
+        architecture_posture: "pragmatic-minimal",
+        verification_depth: "unit-and-integration",
+      },
+    }));
+
+    try {
+      await client.connect(transport);
+      const result = await client.callTool({
+        name: "refine_prompt",
+        arguments: {
+          prompt: "Implement webhook signature verification",
+          mode: "quick",
+        },
       });
+      expect(result.isError).toBeFalsy();
+      const markdown = extractFirstText(result.content);
+      expect(markdown).toContain("Pragmatic Minimalism");
+      expect(markdown).toContain("`elicitation_accepted`");
     } finally {
       await client.close();
       await transport.close();

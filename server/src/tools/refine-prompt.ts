@@ -1,5 +1,10 @@
 import type { McpServer } from "@modelcontextprotocol/server";
-import { RefinePromptStubInputSchema } from "../schemas/tool-inputs.js";
+import { runInteractionAdapter } from "../core/elicitation.js";
+import {
+  renderPhase1Specification,
+  selectPhase1Questions,
+} from "../core/phase1-skeleton.js";
+import { RefinePromptInputSchema } from "../schemas/tool-inputs.js";
 
 /**
  * Resolves a candidate workspace directory using the explicit parameter,
@@ -19,8 +24,8 @@ function resolveCandidateWorkspace(explicitPath: string | undefined): string {
 }
 
 /**
- * Registers the Phase 0 stub for `refine_prompt`.
- * Full elicitation, workspace scanning, triage, and synthesis are added in Phases 1-3.
+ * Registers the primary `refine_prompt` tool wired to the Phase 1 Dual-Path
+ * Interaction Adapter (native Elicitation + stateless conversational fallback).
  */
 export function registerRefinePromptTool(server: McpServer): void {
   server.registerTool(
@@ -28,30 +33,55 @@ export function registerRefinePromptTool(server: McpServer): void {
     {
       title: "Refine Prompt",
       description:
-        "Transform an underspecified prompt into a structured technical or design specification (Phase 0 stub).",
-      inputSchema: RefinePromptStubInputSchema,
+        "Transform an underspecified prompt into a structured technical or design specification using auto, quick, or deep mode with native Elicitation or conversational fallback.",
+      inputSchema: RefinePromptInputSchema,
     },
-    async ({ prompt, mode, workspace_path }) => {
-      const resolvedWorkspace = resolveCandidateWorkspace(workspace_path);
-      const previewLimit = 120;
-      const promptPreview =
-        prompt.length > previewLimit ? `${prompt.slice(0, previewLimit)}...` : prompt;
+    async (input, ctx) => {
+      const resolvedWorkspace = resolveCandidateWorkspace(input.workspace_path);
+      const questions = selectPhase1Questions(input.mode);
 
-      const payload = {
-        status: "stub_ready",
-        phase: 0,
-        mode,
+      const outcome = runInteractionAdapter({
+        mode: input.mode,
+        questions,
+        answers: input.answers,
+        custom_notes: input.custom_notes,
+        skip_questions: input.skip_questions,
+        ctx,
+        getLegacyCapabilities: () => server.server.getClientCapabilities(),
+      });
+
+      if (outcome.kind === "input_required") {
+        return outcome.result;
+      }
+
+      if (outcome.kind === "needs_clarification") {
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(outcome.payload, null, 2),
+            },
+          ],
+        };
+      }
+
+      const specification = renderPhase1Specification({
+        prompt: input.prompt,
+        mode: input.mode,
+        resolution_source: outcome.resolution_source,
         resolved_workspace: resolvedWorkspace,
-        prompt_length: prompt.length,
-        prompt_preview: promptPreview,
-        note: "Phase 0 connectivity stub. Protocol elicitation, workspace scanning, triage, and Domain Packs will be wired in Phases 1-3.",
-      };
+        detected_domain: input.detected_domain,
+        already_specified_facts: input.already_specified_facts,
+        detected_constraints: input.detected_constraints,
+        decisions: outcome.decisions,
+        custom_notes: outcome.custom_notes,
+      });
 
       return {
         content: [
           {
             type: "text",
-            text: JSON.stringify(payload, null, 2),
+            text: specification,
           },
         ],
       };
