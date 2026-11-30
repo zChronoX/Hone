@@ -6,11 +6,12 @@ Lightweight TypeScript MCP server that turns underspecified prompts into high-pr
 
 See [architecture.md](./architecture.md) for the living architecture document, design decisions (ADRs), and phased roadmap.
 
-**Current status:** Phase 2 (Workspace Context Discovery & Triage Engine).
+**Current status:** Phase 3 (Domain Pack Schema, Spec Synthesizer & First 2 Vertical Packs).
 
 ## Capabilities
 
-* **Tools:** `ping` (connectivity check), `refine_prompt` (silent workspace discovery, 3-stage anti-obvious-question triage, and dual-path Elicitation form + stateless conversational fallback across `auto`, `quick`, and `deep` modes).
+* **Tools:** `ping` (connectivity check), `refine_prompt` (silent workspace discovery with monorepo subpackage disambiguation, YAML Domain Pack routing, 3-stage anti-obvious-question triage, dual-path Elicitation form + stateless conversational fallback, and 5-section spec synthesis across `auto`, `quick`, and `deep` modes).
+* **Domain Packs (`server/packs/`):** `coding-architecture.yaml`, `ui-ux-design.yaml`.
 * **Prompts:** `refine-auto`, `refine-quick`, `refine-deep`.
 
 ## Requirements

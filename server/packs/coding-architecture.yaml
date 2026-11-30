@@ -1,0 +1,238 @@
+id: coding-architecture
+name: Software Engineering & Architecture
+description: Guides backend services, CLI tools, libraries, data pipelines, and system architecture specifications with explicit trade-offs on state, resilience, and verification.
+trigger_keywords:
+  - architecture
+  - service
+  - backend
+  - server
+  - cli
+  - module
+  - library
+  - webhook
+  - queue
+  - worker
+  - database
+  - persistence
+  - middleware
+  - auth
+  - rate limit
+  - cache
+  - pipeline
+  - sdk
+  - handler
+  - endpoint
+workspace_detectors:
+  languages:
+    - TypeScript
+    - Python
+    - Rust
+    - Go
+    - C
+    - C++
+  frameworks:
+    - MCP Server
+    - Express
+    - Fastify
+    - Hono
+    - NestJS
+    - FastAPI
+    - Django
+    - Flask
+    - Tokio
+    - Axum
+  dir_hints:
+    - server
+    - backend
+    - api
+    - core
+    - services
+    - worker
+slots:
+  - id: target_stack
+    label: Target Language & Stack
+    priority: critical
+    mode_min: quick
+    auto_resolve_from: primary_language
+    question: Which primary language and runtime stack should this implementation target?
+    options:
+      - value: typescript-node
+        label: TypeScript / Node.js
+        tradeoff_note: Strong static typing and npm ecosystem; requires build and typecheck steps.
+        keywords:
+          - typescript
+          - node
+          - nodejs
+      - value: python
+        label: Python
+        tradeoff_note: Rapid development and rich data/API libraries; dynamic typing unless mypy or pydantic is enforced.
+        keywords:
+          - python
+          - fastapi
+          - django
+          - flask
+      - value: systems-rust-cpp-go
+        label: Systems (Rust / C++ / Go)
+        tradeoff_note: High throughput and predictable memory/binary deployment; slower prototyping speed.
+        keywords:
+          - rust
+          - cargo
+          - cmake
+          - golang
+    default: typescript-node
+    allow_creative_freedom: false
+
+  - id: delivery_scope
+    label: Delivery Scope
+    priority: critical
+    mode_min: quick
+    question: What level of completeness and hardening should the implementation target?
+    options:
+      - value: production-complete
+        label: Production-Complete
+        tradeoff_note: Includes schema validation, typed error boundaries, and automated tests; takes more steps.
+        keywords:
+          - production-ready
+          - production grade
+      - value: mvp-focused
+        label: Focused MVP
+        tradeoff_note: Delivers the core flow cleanly; defers secondary hardening and edge integrations.
+        keywords:
+          - mvp
+      - value: prototype-spike
+        label: Prototype / Spike
+        tradeoff_note: Fastest validation path; sacrifices modularity and regression test coverage.
+        keywords:
+          - prototype
+          - proof of concept
+    default: production-complete
+    allow_creative_freedom: false
+
+  - id: state_and_persistence
+    label: State & Persistence Boundary
+    priority: high
+    mode_min: quick
+    question: How should runtime state, persistence, or idempotency be handled?
+    options:
+      - value: stateless-pure
+        label: Stateless / Pure Transform
+        tradeoff_note: Zero storage dependencies and easy horizontal scaling; caller owns any state retention.
+        keywords:
+          - stateless
+          - pure function
+      - value: in-memory-bounded
+        label: Bounded In-Memory State
+        tradeoff_note: Fast zero-dependency local state with TTL/eviction caps; lost on process restart.
+        keywords:
+          - in-memory
+          - ttl cache
+      - value: durable-storage
+        label: Durable Persistence / Queue
+        tradeoff_note: Survives restarts and supports retries; requires schema/store setup and migration care.
+        keywords:
+          - postgres
+          - sqlite
+          - redis
+          - database
+          - persistent
+    default: stateless-pure
+    allow_creative_freedom: true
+
+  - id: architecture_boundaries
+    label: Architecture & Modularity
+    priority: high
+    mode_min: quick
+    question: How should module boundaries and abstractions be structured?
+    options:
+      - value: modular-clean
+        label: Clean Modular Boundaries
+        tradeoff_note: Separates schemas, core logic, and transport adapters; introduces a few extra files upfront.
+      - value: pragmatic-minimal
+        label: Pragmatic Minimalism
+        tradeoff_note: Smallest possible footprint; fast to read now, harder to split if requirements grow.
+      - value: extensible-contracts
+        label: Extensible / Contract-Driven
+        tradeoff_note: Swappable adapters via interfaces; adds indirection if only one implementation exists.
+    default: modular-clean
+    allow_creative_freedom: true
+
+  - id: verification_depth
+    label: Verification Depth
+    priority: high
+    mode_min: quick
+    question: What level of automated verification must accompany the implementation?
+    options:
+      - value: unit-and-integration
+        label: Unit + Integration Tests
+        tradeoff_note: High confidence across real boundaries; requires maintaining fixtures and mocks.
+      - value: smoke-tests
+        label: Critical-Path Smoke Tests
+        tradeoff_note: Covers happy path and primary failure modes quickly; leaves rare edge cases manual.
+      - value: manual-only
+        label: Manual Verification Only
+        tradeoff_note: Zero test boilerplate; higher regression risk on future edits.
+    default: unit-and-integration
+    allow_creative_freedom: false
+
+  - id: error_and_resilience
+    label: Failure & Resilience Policy
+    priority: high
+    mode_min: deep
+    question: How should invalid inputs, timeouts, or downstream failures behave?
+    options:
+      - value: fail-loud-typed
+        label: Fail Loudly with Typed Errors
+        tradeoff_note: Surfaces actionable diagnostics immediately; requires explicit caller error handling.
+      - value: retry-and-degrade
+        label: Bounded Retries & Safe Degradation
+        tradeoff_note: Protects caller availability on transient faults; adds backoff/idempotency complexity.
+    default: fail-loud-typed
+    allow_creative_freedom: true
+
+  - id: test_toolchain
+    label: Test Toolchain
+    priority: high
+    mode_min: deep
+    auto_resolve_from: test_runner
+    question: Which test runner and assertion harness should verify the code?
+    options:
+      - value: existing-workspace-runner
+        label: Native Workspace Runner (Vitest / Pytest / CTest)
+        tradeoff_note: Zero extra tooling friction; aligned with existing CI scripts.
+      - value: contract-integration-harness
+        label: End-to-End / Contract Harness
+        tradeoff_note: Validates real transport/IO seams; slower test loop.
+    default: existing-workspace-runner
+    allow_creative_freedom: true
+
+  - id: internal_naming_layout
+    label: Internal Naming & Ergonomics
+    priority: optional
+    mode_min: deep
+    question: How strictly should internal helpers and file layout mirror existing project conventions?
+    options:
+      - value: idiomatic-conventions
+        label: Idiomatic Workspace Conventions
+        tradeoff_note: Matches existing patterns cleanly; avoids introducing competing styles.
+      - value: minimal-public-surface
+        label: Minimal Exported Surface
+        tradeoff_note: Hides internal helpers tightly; makes future refactoring safer.
+    default: idiomatic-conventions
+    allow_creative_freedom: true
+
+output_sections:
+  objective_framing: Define clear component boundaries, explicit contracts, predictable failure modes, and verifiable engineering criteria aligned with the repository stack.
+  hard_constraint_rules:
+    - Validate all external inputs at module boundaries before executing side effects.
+    - Preserve strict type safety and existing project lint/build conventions with zero silent failures.
+  freedom_guidance:
+    - Choose clean internal helper decomposition, naming, and data structures that keep nesting shallow and avoid duplicated logic.
+    - Propose simpler or more idiomatic workspace patterns whenever they satisfy all Hard Constraints.
+  edge_cases_to_consider:
+    - Empty, malformed, oversized, or out-of-bounds inputs at public boundaries.
+    - Partial failures, timeouts, or concurrent invocations against shared or bounded state.
+    - Backward compatibility and safe defaults when optional configuration is omitted.
+  review_checklist:
+    - Boundary schemas reject invalid or unsafe inputs cleanly without leaking sensitive internals.
+    - No duplicated business logic or dead fallback branches remain across modified modules.
+    - Build, typecheck, and lint checks pass cleanly after the final edit.

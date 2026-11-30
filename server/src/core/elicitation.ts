@@ -21,15 +21,15 @@ export const CUSTOM_NOTES_FIELD = "custom_notes";
 
 export type ClarificationFallbackReason =
   | "elicitation_unsupported"
-  | "elicitation_declined"
-  | "elicitation_cancelled";
+  | "elicitation_declined";
 
 export type ResolutionSource =
   | "no_open_questions"
   | "auto_mode"
   | "skip_questions"
   | "fallback_answers"
-  | "elicitation_accepted";
+  | "elicitation_accepted"
+  | "elicitation_cancelled_defaults";
 
 export type DecisionValueSource = "elicitation" | "fallback_answer" | "default";
 
@@ -359,12 +359,18 @@ export function runInteractionAdapter(params: InteractionAdapterParams): Interac
       };
     }
 
-    const fallbackReason: ClarificationFallbackReason =
-      elicitView.action === "decline" ? "elicitation_declined" : "elicitation_cancelled";
+    if (elicitView.action === "cancel") {
+      return {
+        kind: "resolved",
+        resolution_source: "elicitation_cancelled_defaults",
+        decisions: resolveDecisionsMap(questions, undefined, "elicitation", false),
+        custom_notes: suppliedNotes,
+      };
+    }
 
     return {
       kind: "needs_clarification",
-      payload: buildNeedsClarificationPayload(mode, questions, fallbackReason),
+      payload: buildNeedsClarificationPayload(mode, questions, "elicitation_declined"),
     };
   }
 

@@ -1,9 +1,15 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { BOOTSTRAP_TRIAGE_SLOTS } from "../src/core/bootstrap-slots.js";
-import { MAX_SIGNAL_FILE_BYTES, isForbiddenFileName, scanWorkspace } from "../src/core/scanner.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { getBundledDomainPacks } from "../src/core/router.js";
+import {
+  MAX_SIGNAL_FILE_BYTES,
+  WORKSPACE_CACHE_TTL_MS,
+  clearWorkspaceScanCache,
+  isForbiddenFileName,
+  scanWorkspace,
+} from "../src/core/scanner.js";
 import { DEFAULT_MAX_QUICK_QUESTIONS, runTriageEngine } from "../src/core/triage.js";
 
 describe("Workspace Context Discovery (scanner.ts) and Triage Engine (triage.ts)", () => {
@@ -15,7 +21,12 @@ describe("Workspace Context Discovery (scanner.ts) and Triage Engine (triage.ts)
     return dir;
   }
 
+  beforeEach(() => {
+    clearWorkspaceScanCache();
+  });
+
   afterEach(async () => {
+    clearWorkspaceScanCache();
     while (tempDirs.length > 0) {
       const dir = tempDirs.pop();
       if (dir !== undefined) {
@@ -24,7 +35,7 @@ describe("Workspace Context Discovery (scanner.ts) and Triage Engine (triage.ts)
     }
   });
 
-  it("detects React, TypeScript, Tailwind CSS, shadcn/ui, Vite, Vitest, ESLint and skips stack/UI questions", async () => {
+  it("detects React, TypeScript, Tailwind CSS, shadcn/ui, Vite, Vitest, ESLint and skips UI stack/styling questions", async () => {
     const dir = await makeTempDir("hone-react-");
     await fs.writeFile(
       path.join(dir, "package.json"),
@@ -62,23 +73,29 @@ describe("Workspace Context Discovery (scanner.ts) and Triage Engine (triage.ts)
     expect(workspace.linters_formatters).toContain("ESLint");
     expect(workspace.top_level_dirs).toEqual(["src"]);
 
+    const uiPack = getBundledDomainPacks().get("ui-ux-design");
+    if (uiPack === undefined) {
+      throw new Error("Expected ui-ux-design pack.");
+    }
+
     const triage = runTriageEngine({
-      slots: BOOTSTRAP_TRIAGE_SLOTS,
+      slots: uiPack.slots,
       mode: "quick",
       prompt: "Build an analytics dashboard",
+      detected_domain: uiPack.id,
       workspace,
     });
 
     const autoIds = triage.auto_resolved.map((item) => item.id);
-    expect(autoIds).toContain("target_stack");
+    expect(autoIds).toContain("frontend_framework");
     expect(autoIds).toContain("ui_styling_system");
     expect(triage.auto_resolved.every((item) => item.stage === "workspace")).toBe(true);
 
     const openIds = triage.open_questions.map((question) => question.id);
-    expect(openIds).toEqual(["delivery_scope", "architecture_posture", "verification_depth"]);
+    expect(openIds).toEqual(["information_density", "interaction_states", "responsive_target"]);
   });
 
-  it("detects Python pyproject.toml with uv, FastAPI, Pydantic, Pytest, Ruff and omits UI slots on backend prompts", async () => {
+  it("detects Python pyproject.toml with uv, FastAPI, Pydantic, Pytest, Ruff and delegates optional freedom slots", async () => {
     const dir = await makeTempDir("hone-python-");
     await fs.writeFile(
       path.join(dir, "pyproject.toml"),
@@ -92,7 +109,7 @@ describe("Workspace Context Discovery (scanner.ts) and Triage Engine (triage.ts)
         'build-backend = "hatchling.build"',
         "",
         "[tool.uv]",
-        'package = false',
+        "package = false",
         "",
         "[tool.pytest.ini_options]",
         'testpaths = ["tests"]',
@@ -116,23 +133,30 @@ describe("Workspace Context Discovery (scanner.ts) and Triage Engine (triage.ts)
     expect(workspace.test_runner).toBe("Pytest");
     expect(workspace.linters_formatters).toContain("Ruff");
 
+    const codingPack = getBundledDomainPacks().get("coding-architecture");
+    if (codingPack === undefined) {
+      throw new Error("Expected coding-architecture pack.");
+    }
+
     const triage = runTriageEngine({
-      slots: BOOTSTRAP_TRIAGE_SLOTS,
+      slots: codingPack.slots,
       mode: "deep",
       prompt: "Add webhook signature verification",
+      detected_domain: codingPack.id,
       workspace,
     });
 
     const autoIds = triage.auto_resolved.map((item) => item.id);
     expect(autoIds).toContain("target_stack");
     expect(autoIds).toContain("test_toolchain");
-    expect(autoIds).not.toContain("ui_styling_system");
 
     const openIds = triage.open_questions.map((question) => question.id);
-    expect(openIds).not.toContain("ui_styling_system");
-    expect(openIds).not.toContain("module_ergonomics");
-
-    expect(triage.defaulted_slots.some((slot) => slot.id === "module_ergonomics" && slot.delegated_to_freedom)).toBe(true);
+    expect(openIds).not.toContain("internal_naming_layout");
+    expect(
+      triage.defaulted_slots.some(
+        (slot) => slot.id === "internal_naming_layout" && slot.delegated_to_freedom,
+      ),
+    ).toBe(true);
   });
 
   it("detects C/C++ CMake projects with GoogleTest", async () => {
@@ -159,10 +183,16 @@ describe("Workspace Context Discovery (scanner.ts) and Triage Engine (triage.ts)
     expect(workspace.test_runner).toBe("CTest / GoogleTest");
     expect(workspace.top_level_dirs).toEqual(["include", "src"]);
 
+    const codingPack = getBundledDomainPacks().get("coding-architecture");
+    if (codingPack === undefined) {
+      throw new Error("Expected coding-architecture pack.");
+    }
+
     const triage = runTriageEngine({
-      slots: BOOTSTRAP_TRIAGE_SLOTS,
+      slots: codingPack.slots,
       mode: "deep",
       prompt: "Implement ring buffer batching",
+      detected_domain: codingPack.id,
       workspace,
     });
     expect(triage.auto_resolved.map((item) => item.id)).toEqual([
@@ -198,6 +228,40 @@ describe("Workspace Context Discovery (scanner.ts) and Triage Engine (triage.ts)
     expect(workspace.scanned_manifests.some((m) => m.includes("nested"))).toBe(false);
     expect(workspace.frameworks).toContain("Fastify");
     expect(workspace.frameworks).not.toContain("Angular");
+    expect(workspace.subpackages).toHaveLength(1);
+    expect(workspace.subpackages[0]?.relative_dir).toBe("server");
+  });
+
+  it("caches WorkspaceContext within TTL and refreshes on expiration or bypass", async () => {
+    const dir = await makeTempDir("hone-cache-");
+    await fs.writeFile(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "v1-app", devDependencies: { vitest: "^3.0.0" } }),
+      "utf8",
+    );
+
+    const first = await scanWorkspace(dir, { nowMs: 1_000 });
+    expect(first.project_name).toBe("v1-app");
+
+    await fs.writeFile(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "v2-app", devDependencies: { vitest: "^3.0.0" } }),
+      "utf8",
+    );
+
+    const cachedHit = await scanWorkspace(dir, { nowMs: 1_000 + WORKSPACE_CACHE_TTL_MS - 1 });
+    expect(cachedHit.project_name).toBe("v1-app");
+
+    const refreshed = await scanWorkspace(dir, { nowMs: 1_000 + WORKSPACE_CACHE_TTL_MS });
+    expect(refreshed.project_name).toBe("v2-app");
+
+    await fs.writeFile(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "v3-app", devDependencies: { vitest: "^3.0.0" } }),
+      "utf8",
+    );
+    const bypassed = await scanWorkspace(dir, { bypassCache: true, nowMs: 2_000 });
+    expect(bypassed.project_name).toBe("v3-app");
   });
 
   it("handles empty folders with Stage 1 prompt slot filling and quick question cap", async () => {
@@ -206,25 +270,32 @@ describe("Workspace Context Discovery (scanner.ts) and Triage Engine (triage.ts)
     expect(workspace.status).toBe("empty");
     expect(workspace.primary_language).toBeNull();
 
+    const uiPack = getBundledDomainPacks().get("ui-ux-design");
+    if (uiPack === undefined) {
+      throw new Error("Expected ui-ux-design pack.");
+    }
+
     const genericTriage = runTriageEngine({
-      slots: BOOTSTRAP_TRIAGE_SLOTS,
+      slots: uiPack.slots,
       mode: "quick",
       prompt: "Build a dashboard",
+      detected_domain: uiPack.id,
       workspace,
     });
     expect(genericTriage.auto_resolved).toHaveLength(0);
     expect(genericTriage.open_questions.length).toBeLessThanOrEqual(DEFAULT_MAX_QUICK_QUESTIONS);
-    expect(genericTriage.open_questions.map((q) => q.id)).toContain("target_stack");
+    expect(genericTriage.open_questions.map((q) => q.id)).toContain("frontend_framework");
 
     const specificTriage = runTriageEngine({
-      slots: BOOTSTRAP_TRIAGE_SLOTS,
+      slots: uiPack.slots,
       mode: "quick",
       prompt: "Build a React dashboard with Tailwind CSS",
+      detected_domain: uiPack.id,
       workspace,
     });
     expect(specificTriage.auto_resolved).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: "target_stack", stage: "prompt" }),
+        expect.objectContaining({ id: "frontend_framework", stage: "prompt" }),
         expect.objectContaining({ id: "ui_styling_system", stage: "prompt" }),
       ]),
     );

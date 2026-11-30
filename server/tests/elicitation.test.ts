@@ -4,12 +4,13 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BOOTSTRAP_TRIAGE_SLOTS } from "../src/core/bootstrap-slots.js";
 import {
   CUSTOM_NOTES_FIELD,
   buildElicitationFormSchema,
   supportsFormElicitation,
 } from "../src/core/elicitation.js";
+import { getBundledDomainPacks } from "../src/core/router.js";
+import { clearWorkspaceScanCache } from "../src/core/scanner.js";
 import { runTriageEngine } from "../src/core/triage.js";
 import { createHoneServer } from "../src/server.js";
 
@@ -42,10 +43,12 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
   let emptyWorkspaceDir: string;
 
   beforeEach(async () => {
+    clearWorkspaceScanCache();
     emptyWorkspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "hone-elicit-empty-"));
   });
 
   afterEach(async () => {
+    clearWorkspaceScanCache();
     while (cleanups.length > 0) {
       const cleanup = cleanups.pop();
       if (cleanup !== undefined) {
@@ -84,15 +87,22 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
   });
 
   it("builds flat SEP-1330 requestedSchema with optional custom_notes excluded from required", () => {
+    const codingPack = getBundledDomainPacks().get("coding-architecture");
+    if (codingPack === undefined) {
+      throw new Error("Expected coding-architecture pack.");
+    }
+
     const triage = runTriageEngine({
-      slots: BOOTSTRAP_TRIAGE_SLOTS,
+      slots: codingPack.slots,
       mode: "quick",
       prompt: "Build an internal service",
+      detected_domain: codingPack.id,
       workspace: {
         resolved_path: emptyWorkspaceDir,
         resolution_source: "explicit_arg",
         status: "empty",
         rejection_reason: null,
+        focused_subpackage: null,
         project_name: null,
         languages: [],
         primary_language: null,
@@ -105,6 +115,7 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
         linters_formatters: [],
         top_level_dirs: [],
         scanned_manifests: [],
+        subpackages: [],
         summary_facts: [],
       },
     });
@@ -114,15 +125,15 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
     expect(Object.keys(schema.properties)).toEqual([
       "target_stack",
       "delivery_scope",
-      "architecture_posture",
-      "verification_depth",
+      "state_and_persistence",
+      "architecture_boundaries",
       CUSTOM_NOTES_FIELD,
     ]);
     expect(schema.required).toEqual([
       "target_stack",
       "delivery_scope",
-      "architecture_posture",
-      "verification_depth",
+      "state_and_persistence",
+      "architecture_boundaries",
     ]);
     expect(schema.required).not.toContain(CUSTOM_NOTES_FIELD);
 
@@ -162,7 +173,7 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
     expect(extractText(result.content)).toContain("`auto_mode`");
   });
 
-  it("completes Path A native elicitation in quick and deep modes with custom_notes", async () => {
+  it("completes Path A native elicitation in quick (UI) and deep (coding) modes with custom_notes", async () => {
     const client = await connectPair({
       capabilities: { elicitation: { form: {} } },
     });
@@ -179,18 +190,23 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
       return {
         action: "accept",
         content: {
+          frontend_framework: "react-nextjs",
+          ui_styling_system: "tailwind-utility",
+          information_density: "compact-operational",
+          interaction_states: "full-lifecycle-states",
           target_stack: "typescript-node",
           delivery_scope: "production-complete",
-          architecture_posture: "extensible-plugin",
+          state_and_persistence: "durable-storage",
+          architecture_boundaries: "extensible-contracts",
           verification_depth: "unit-and-integration",
+          error_and_resilience: "fail-loud-typed",
           test_toolchain: "existing-workspace-runner",
-          error_boundary_policy: "fail-loud-typed",
           custom_notes: "Must support keyboard navigation",
         },
       };
     });
 
-    const quickResult = await client.callTool({
+    const quickUiResult = await client.callTool({
       name: "refine_prompt",
       arguments: {
         prompt: "Build a SaaS billing dashboard",
@@ -200,31 +216,33 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
         detected_constraints: ["Zero downtime migration"],
       },
     });
-    expect(quickResult.isError).toBeFalsy();
-    const quickMarkdown = extractText(quickResult.content);
-    expect(quickMarkdown).toContain("Production-Complete");
-    expect(quickMarkdown).toContain("Extensible / Plugin-Ready");
+    expect(quickUiResult.isError).toBeFalsy();
+    const quickMarkdown = extractText(quickUiResult.content);
+    expect(quickMarkdown).toContain("`ui-ux-design`");
+    expect(quickMarkdown).toContain("Compact Power-User Density");
     expect(quickMarkdown).toContain("Must support keyboard navigation");
     expect(quickMarkdown).toContain("Multi-tenant SaaS");
     expect(quickMarkdown).toContain("Zero downtime migration");
 
-    const deepResult = await client.callTool({
+    const deepCodingResult = await client.callTool({
       name: "refine_prompt",
       arguments: {
-        prompt: "Design multi-region event pipeline",
+        prompt: "Design multi-region event pipeline service",
         mode: "deep",
         workspace_path: emptyWorkspaceDir,
       },
     });
-    expect(deepResult.isError).toBeFalsy();
-    const deepMarkdown = extractText(deepResult.content);
+    expect(deepCodingResult.isError).toBeFalsy();
+    const deepMarkdown = extractText(deepCodingResult.content);
+    expect(deepMarkdown).toContain("`coding-architecture`");
+    expect(deepMarkdown).toContain("Durable Persistence / Queue");
     expect(deepMarkdown).toContain("Fail Loudly with Typed Errors");
 
     expect(capturedModes).toEqual(["form", "form"]);
-    expect(capturedPropertyCounts).toEqual([5, 7]);
+    expect(capturedPropertyCounts).toEqual([5, 8]);
   });
 
-  it("transitions to needs_clarification fallback when elicitation is declined or cancelled", async () => {
+  it("transitions to needs_clarification on decline and degrades gracefully to defaults on cancel", async () => {
     const client = await connectPair({
       capabilities: { elicitation: { form: {} } },
     });
@@ -236,7 +254,7 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
     const declinedResult = await client.callTool({
       name: "refine_prompt",
       arguments: {
-        prompt: "Build an admin panel",
+        prompt: "Build an admin panel UI",
         mode: "quick",
         workspace_path: emptyWorkspaceDir,
       },
@@ -254,17 +272,21 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
     const cancelledResult = await client.callTool({
       name: "refine_prompt",
       arguments: {
-        prompt: "Build an admin panel",
+        prompt: "Build a background worker queue service",
         mode: "deep",
         workspace_path: emptyWorkspaceDir,
       },
     });
     expect(cancelledResult.isError).toBeFalsy();
-    const cancelledJson = extractJson(cancelledResult.content);
-    expect(cancelledJson["status"]).toBe("needs_clarification");
-    expect(cancelledJson["reason"]).toBe("elicitation_cancelled");
-    expect(cancelledJson["mode"]).toBe("deep");
-    expect((cancelledJson["questions"] as unknown[]).length).toBe(6);
+    const cancelledMarkdown = extractText(cancelledResult.content);
+    expect(cancelledMarkdown).toContain("# Hone Refined Specification");
+    expect(cancelledMarkdown).toContain("`elicitation_cancelled_defaults`");
+    expect(cancelledMarkdown).toContain("`coding-architecture`");
+
+    const blocks = cancelledResult.content as TextContentItem[];
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]?.annotations?.audience).toEqual(["user", "assistant"]);
+    expect(blocks[1]?.annotations?.audience).toEqual(["assistant"]);
   });
 
   it("executes Path B conversational fallback when client lacks form elicitation", async () => {
@@ -273,7 +295,7 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
     const turn1 = await client.callTool({
       name: "refine_prompt",
       arguments: {
-        prompt: "Build a notification service",
+        prompt: "Build a notification backend service",
         mode: "quick",
         workspace_path: emptyWorkspaceDir,
       },
@@ -287,7 +309,7 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
     const turn2 = await client.callTool({
       name: "refine_prompt",
       arguments: {
-        prompt: "Build a notification service",
+        prompt: "Build a notification backend service",
         mode: "quick",
         workspace_path: emptyWorkspaceDir,
         answers: {
@@ -318,7 +340,7 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
     const firstTurn = await client.callTool({
       name: "refine_prompt",
       arguments: {
-        prompt: "Refactor auth module",
+        prompt: "Implement auth middleware service",
         mode: "quick",
         workspace_path: emptyWorkspaceDir,
       },
@@ -328,7 +350,7 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
     const emptyAnswersTurn = await client.callTool({
       name: "refine_prompt",
       arguments: {
-        prompt: "Refactor auth module",
+        prompt: "Implement auth middleware service",
         mode: "quick",
         workspace_path: emptyWorkspaceDir,
         answers: {},
@@ -340,7 +362,7 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
     const skipQuestionsTurn = await client.callTool({
       name: "refine_prompt",
       arguments: {
-        prompt: "Refactor auth module",
+        prompt: "Implement auth middleware service",
         mode: "deep",
         workspace_path: emptyWorkspaceDir,
         skip_questions: true,

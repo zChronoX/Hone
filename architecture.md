@@ -1,6 +1,6 @@
 # Hone (`hone-mcp`) — Architecture Document
 
-> **Document status:** v1.3 (Living Document — Phase 2 Complete)  
+> **Document status:** v1.4 (Living Document — Phase 3 Complete)  
 > **Purpose:** Define the vision, technical decisions, system architecture, known limitations, and incremental roadmap for **Hone**, an MCP server dedicated to turning underspecified prompts into high-precision technical and design specifications.  
 > **Repository policy:** All repository documentation, code, comments, logs, configuration, and commit messages are written in clean, professional English, with zero emojis anywhere in source files, comments, or runtime logs.
 
@@ -72,16 +72,17 @@ The server exposes a coherent entry point (health check tool `ping`, primary too
 * Returns resolved specifications as dual `TextContent` blocks (`annotations.audience: ["user", "assistant"]` on the `# Hone Refined Specification` Markdown body plus an `["assistant"]` presentation directive) so agent-mode hosts render the full specification verbatim in chat rather than collapsing it into a tool-output summary.
 
 ### 4.2 Domain Router & Pack Loader
-* Loads and validates bundled Domain Packs against Zod schemas at startup (resolving `packs/` via `import.meta.url`).
-* Classifies the request toward the best-matching vertical Domain Pack or falls back to `general-catchall`.
-* Supports lightweight composition when a request spans two adjacent domains (for example, `coding-architecture` + `ui-ux-design`).
+* Loads and validates bundled Domain Packs against Zod v4 schemas (`domain-pack.ts`) at startup, resolving `server/packs/*.yaml` relative to `import.meta.url` so both local builds and `npx hone-mcp` runs locate assets reliably.
+* Classifies the request toward the best-matching vertical Domain Pack via host hint, boundary-safe trigger keywords, and workspace signals, or falls back when no vertical matches.
+* In multi-stack monorepos, narrows `WorkspaceContext` (`focusWorkspaceForDomain`) onto the level-2 subpackage (`frontend/`, `server/`, etc.) best aligned with the routed domain and prompt mentions.
+* Supports lightweight composition when a request spans two adjacent domains (planned for Phase 4).
 
 ### 4.3 Workspace Context Discovery (Silent Scanner)
 * **Workspace Path Resolution Chain:** Because MCP `Roots` is deprecated (SEP-2577), the server resolves the target directory deterministically in order:
   1. Explicit `workspace_path` tool argument (when provided by the host LLM/client).
   2. `HONE_WORKSPACE` environment variable (useful for static client configurations).
   3. `process.cwd()`, guarded by validation that rejects filesystem roots, OS system directories, or bare `$HOME`/`USERPROFILE` directories lacking project manifest signals.
-* Quickly inspects only allowlisted "signal" files near the project root to detect stack, dependencies, design systems, build toolchains, and top-level directory layout.
+* Quickly inspects only allowlisted "signal" files near the project root (levels 1-2), extracts per-subpackage profiles for monorepo disambiguation, and caches `WorkspaceContext` in memory with a bounded 20-second TTL so multi-round-trip calls avoid redundant disk reads.
 * Produces a normalized `WorkspaceContext` object that automatically closes 60–70% of obvious questions.
 
 ### 4.4 Triage Engine (3-Stage Anti-Obvious-Question Engine)
@@ -92,8 +93,8 @@ The server exposes a coherent entry point (health check tool `ping`, primary too
   * *Secondary / reversible* -> resolved with declared defaults or delegated to *Intentional Freedom Spaces*.
 
 ### 4.5 Interaction Adapter (Dual Path: Native Elicitation + Stateless Fallback)
-* **Path A — Native Elicitation:** Form-mode capability detection inspects `ctx.mcpReq.envelope?.[CLIENT_CAPABILITIES_META_KEY] ?? server.server.getClientCapabilities()`, accepting `elicitation: { form: {} }` or bare `elicitation: {}` while excluding URL-only `elicitation: { url: {} }` so non-form clients transition cleanly to Path B without triggering `-32021` capability errors. When form mode is supported, the server dynamically builds a **flat JSON Schema** (`requestedSchema`) compatible with MCP Form-Mode constraints: primitive fields and flat `enum` or SEP-1330 `oneOf` (`const` + `title`) choices only, with no nested objects or non-standard JSON Schema keys. Option trade-offs are encoded concisely inside each option's `title` (`"<Label> — <Trade-off summary>"`) or field `description`, alongside declared defaults and an optional `custom_notes` string field. Rather than the deprecated push `elicitInput()` method, the handler returns `inputRequired({ inputRequests: { clarification: inputRequired.elicit({ mode: "form", message, requestedSchema }) } })` and reads re-entry responses via `inputResponse(ctx.mcpReq.inputResponses, "clarification")`, supporting both native `2026-07-28` Multi Round-Trip Requests and automatic `2025`-era `elicitation/create` round-trips via the SDK shim. Explicitly handles `accept`, `decline`, and `cancel` outcomes (such as unattended Copilot Autopilot runs).
-* **Path B — Stateless Conversational Fallback & Anti-Loop Guard:** When `elicitation` is unsupported, declined, or cancelled, the tool returns a structured `needs_clarification` payload containing the compact list of filtered questions (with options, trade-offs, and defaults) and exact instructions for the host model to ask the user in a single message, then re-invoke `refine_prompt` passing the collected responses in `answers`. **Anti-Loop Rule:** If `refine_prompt` is called with `answers` present (even partial or empty) or `skip_questions: true`, the server never emits a second `needs_clarification` response and deterministically closes any remaining open slots using declared defaults.
+* **Path A — Native Elicitation:** Form-mode capability detection inspects `ctx.mcpReq.envelope?.[CLIENT_CAPABILITIES_META_KEY] ?? server.server.getClientCapabilities()`, accepting `elicitation: { form: {} }` or bare `elicitation: {}` while excluding URL-only `elicitation: { url: {} }` so non-form clients transition cleanly to Path B without triggering `-32021` capability errors. When form mode is supported, the server dynamically builds a **flat JSON Schema** (`requestedSchema`) compatible with MCP Form-Mode constraints: primitive fields and flat `enum` or SEP-1330 `oneOf` (`const` + `title`) choices only, with no nested objects or non-standard JSON Schema keys. Option trade-offs are encoded concisely inside each option's `title` (`"<Label> — <Trade-off summary>"`) or field `description`, alongside declared defaults and an optional `custom_notes` string field. Rather than the deprecated push `elicitInput()` method, the handler returns `inputRequired({ inputRequests: { clarification: inputRequired.elicit({ mode: "form", message, requestedSchema }) } })` and reads re-entry responses via `inputResponse(ctx.mcpReq.inputResponses, "clarification")`, supporting both native `2026-07-28` Multi Round-Trip Requests and automatic `2025`-era `elicitation/create` round-trips via the SDK shim. When a user or unattended Autopilot session closes/cancels (`action: "cancel"`), Hone degrades gracefully to recommended defaults (`elicitation_cancelled_defaults`) and synthesizes immediately instead of opening a redundant second question widget.
+* **Path B — Stateless Conversational Fallback & Anti-Loop Guard:** When `elicitation` is unsupported or explicitly declined (`action: "decline"`), the tool returns a structured `needs_clarification` payload containing the compact list of filtered questions (with options, trade-offs, and defaults) and exact instructions for the host model to ask the user in a single message, then re-invoke `refine_prompt` passing the collected responses in `answers`. **Anti-Loop Rule:** If `refine_prompt` is called with `answers` present (even partial or empty) or `skip_questions: true`, the server never emits a second `needs_clarification` response and deterministically closes any remaining open slots using declared defaults.
 
 ### 4.6 Spec Synthesizer
 Compiles the final prompt or specification in clean, scannable Markdown with five consistent sections:
@@ -176,7 +177,7 @@ hone-mcp/
 | :--- | :--- | :--- |
 | **Slot filling without a local LLM:** Pure keyword/regex parsing of natural language can miss nuance and still ask already-answered questions. | Medium-High | **Collaborative pre-extraction in tool parameters:** `refine_prompt` exposes lightweight optional fields (`detected_domain`, `already_specified_facts`, `detected_constraints`) filled automatically by the host LLM at call time, merged with server heuristics and workspace scan results. |
 | **Missing workspace path without deprecated MCP `Roots`:** Client hosts that omit `workspace_path` leave the scanner blind to the project. | High | **Deterministic fallback chain:** Resolve `workspace_path` argument -> `HONE_WORKSPACE` env var -> validated `process.cwd()` (rejecting bare OS roots or generic home directories). |
-| **Uneven MCP Elicitation support / Autopilot mode:** Some clients lack form UIs, and autonomous modes (e.g., Copilot Autopilot) cancel elicitation requests. | High | Capability checks + explicit `cancel`/`decline` handling that transitions automatically to **Stateless Conversational Fallback** (`needs_clarification` -> chat response -> second call with `answers`), or controlled `auto` degradation when unattended. |
+| **Uneven MCP Elicitation support / Autopilot mode:** Some clients lack form UIs, and autonomous modes (e.g., Copilot Autopilot) or users cancel elicitation requests. | High | Capability checks + `decline`/`unsupported` transition to **Stateless Conversational Fallback** (`needs_clarification` -> chat response -> second call with `answers`), while `cancel` degrades gracefully to recommended defaults (`elicitation_cancelled_defaults`) without spawning a redundant question widget. |
 | **MCP Form-Mode flat JSON Schema limits vs. rich `tradeoff_note` metadata:** Elicitation `requestedSchema` permits only flat primitives and `enum`/`oneOf` without custom schema keys. | Medium | Generate flat schemas via Zod v4 / SEP-1330 `oneOf` (`const` + `title`), encoding concise trade-off notes directly inside each option `title` and field `description`. |
 | **Infinite clarification loops in autonomous fallback runs:** Unattended agents re-calling the tool without complete user input risk repeating `needs_clarification`. | Medium-High | **Single-pass clarification guard:** Any invocation carrying `answers` (even partial) or `skip_questions: true` bypasses further clarification and fills remaining slots with defaults. |
 | **"Thin wrapper" risk:** A server holding only static prompt templates does not justify installation over local instruction files. | High | Ground value in deterministic server logic: automatic workspace scanning, multi-stage slot filtering, structured Domain Packs with explicit trade-offs, interactive Elicitation forms, and `SPEC.md` export. |
@@ -217,11 +218,12 @@ Each phase produces a verifiable deliverable before moving on. Newly discovered 
   * Unit test against sample fixtures (React/Tailwind/TS app, Python `pyproject.toml`, C/CMake, level-2 monorepo, empty folder, and `.env`/unsafe-root privacy guards).
 * **Exit criteria:** On an existing project, triage closes stack slots automatically and narrows questions strictly to high-impact gaps.
 
-### Phase 3 — Domain Pack Schema, Spec Synthesizer & First 2 Vertical Packs
+### Phase 3 — Domain Pack Schema, Spec Synthesizer & First 2 Vertical Packs `[Completed]`
 * **Goal:** Deliver end-to-end value on the two highest-frequency use cases.
 * **Activities:**
-  * Define Zod v4 schemas for YAML Domain Packs and implement `router.ts` loader (`import.meta.url` asset resolution).
-  * Implement `synthesizer.ts` with the 5-section output format (explicit trade-offs + intentional freedom spaces).
+  * Define Zod v4 schemas (`domain-pack.ts`) for YAML Domain Packs and implement `router.ts` loader (`import.meta.url` asset resolution) with monorepo subpackage disambiguation (`focusWorkspaceForDomain`).
+  * Implement `synthesizer.ts` with the 5-section output format driven by pack `output_sections` (explicit trade-offs, intentional freedom spaces, edge cases, and checklist).
+  * Integrate Elicitation `cancel` default degradation (`elicitation_cancelled_defaults`) and 20s bounded `WorkspaceContext` TTL caching (`scanner.ts`).
   * Author and test `coding-architecture.yaml` and `ui-ux-design.yaml`.
 * **Exit criteria:** Real runs on underspecified coding and UI/UX prompts across all three modes produce clean, bloat-free specs and relevant questions.
 

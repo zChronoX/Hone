@@ -1,0 +1,229 @@
+id: ui-ux-design
+name: UI/UX & Frontend Design
+description: Guides web and app interface specifications with clear visual hierarchy, responsive behavior, accessibility standards, boundary states, and intentional creative latitude.
+trigger_keywords:
+  - ui
+  - ux
+  - ui design
+  - ux design
+  - visual design
+  - dashboard
+  - frontend
+  - interface
+  - component
+  - layout
+  - dark mode
+  - theme
+  - responsive
+  - sidebar
+  - modal
+  - form
+  - table
+  - card
+  - navigation
+  - accessibility
+  - tailwind
+workspace_detectors:
+  languages:
+    - TypeScript
+    - JavaScript
+  frameworks:
+    - React
+    - Next.js
+    - Vue
+    - Svelte
+    - SvelteKit
+    - Angular
+  ui_styling:
+    - Tailwind CSS
+    - shadcn/ui
+    - Radix UI
+    - Material UI
+    - Chakra UI
+    - styled-components
+  dir_hints:
+    - frontend
+    - client
+    - web
+    - ui
+    - app
+slots:
+  - id: frontend_framework
+    label: Frontend Framework
+    priority: critical
+    mode_min: quick
+    auto_resolve_from: frontend_framework
+    question: Which frontend UI framework or rendering target should this interface use?
+    options:
+      - value: react-nextjs
+        label: React / Next.js
+        tradeoff_note: Broadest component ecosystem and SSR/SPA flexibility; heavier client bundle if unmanaged.
+        keywords:
+          - react
+          - nextjs
+      - value: vue-nuxt
+        label: Vue / Nuxt
+        tradeoff_note: Clean single-file components and reactive ergonomics; smaller third-party UI kit pool than React.
+        keywords:
+          - vue
+          - nuxt
+      - value: svelte
+        label: Svelte / SvelteKit
+        tradeoff_note: Minimal runtime overhead and concise state syntax; fewer enterprise component libraries.
+        keywords:
+          - svelte
+          - sveltekit
+      - value: vanilla-web
+        label: Framework-Agnostic HTML / CSS / TS
+        tradeoff_note: Zero framework lock-in and tiny footprint; manual DOM state synchronization on complex views.
+        keywords:
+          - vanilla
+          - html
+          - web component
+    default: react-nextjs
+    allow_creative_freedom: false
+
+  - id: ui_styling_system
+    label: UI Styling & Component System
+    priority: critical
+    mode_min: quick
+    auto_resolve_from: ui_styling
+    question: Which styling approach or component kit should the interface follow?
+    options:
+      - value: tailwind-utility
+        label: Tailwind CSS Utilities
+        tradeoff_note: Fast consistent spacing and color scales without cascade leaks; verbose markup class lists.
+        keywords:
+          - tailwind
+          - tailwindcss
+      - value: component-kit
+        label: Accessible UI Kit (shadcn/ui, Radix, MUI)
+        tradeoff_note: Strong keyboard and ARIA primitives out of the box; couples styling to kit conventions.
+        keywords:
+          - shadcn
+          - radix
+          - mui
+          - chakra
+      - value: css-modules-tokens
+        label: CSS Modules / CSS Custom Properties
+        tradeoff_note: Standard CSS theming with zero utility lock-in; slower assembly for dense layouts.
+        keywords:
+          - css modules
+          - css variables
+          - design tokens
+    default: tailwind-utility
+    allow_creative_freedom: true
+
+  - id: information_density
+    label: Information Density & Visual Hierarchy
+    priority: high
+    mode_min: quick
+    question: How should visual density and primary focal hierarchy be balanced?
+    options:
+      - value: balanced-scannable
+        label: Balanced & Scannable Hierarchy
+        tradeoff_note: Clear primary KPI/action focus with comfortable whitespace; shows fewer rows above the fold.
+      - value: compact-operational
+        label: Compact Power-User Density
+        tradeoff_note: Maximizes visible metrics and controls per viewport; higher risk of visual clutter on small screens.
+      - value: editorial-spacious
+        label: Spacious & Guided Flow
+        tradeoff_note: Low cognitive load and strong storytelling; requires more scrolling or progressive disclosure.
+    default: balanced-scannable
+    allow_creative_freedom: true
+
+  - id: interaction_states
+    label: Boundary & Interaction States
+    priority: high
+    mode_min: quick
+    question: Which UI lifecycle states must be explicitly designed and handled?
+    options:
+      - value: full-lifecycle-states
+        label: Loading + Empty + Error + Success Feedback
+        tradeoff_note: Prevents broken or blank UI moments; adds skeleton/empty-state components to build.
+      - value: optimistic-inline
+        label: Optimistic Updates + Inline Error Recovery
+        tradeoff_note: Feels instantaneous to users; requires clean rollback logic when mutations fail.
+      - value: baseline-happy-plus-error
+        label: Core Flow + Explicit Error Banner
+        tradeoff_note: Faster implementation; less polished transitions during slow network states.
+    default: full-lifecycle-states
+    allow_creative_freedom: false
+
+  - id: responsive_target
+    label: Responsive Viewport Coverage
+    priority: high
+    mode_min: quick
+    question: Which viewports and layout adaptations are required?
+    options:
+      - value: mobile-and-desktop
+        label: Responsive Mobile + Tablet + Desktop
+        tradeoff_note: Works seamlessly across all screen sizes; requires adapting navigation and dense tables/grids.
+      - value: desktop-first-adaptive
+        label: Desktop-First with Safe Narrow Fallback
+        tradeoff_note: Optimizes complex workspace layouts faster; mobile gets functional stacked views without bespoke gestures.
+    default: mobile-and-desktop
+    allow_creative_freedom: true
+
+  - id: accessibility_bar
+    label: Accessibility & Keyboard Ergonomics
+    priority: high
+    mode_min: deep
+    question: What accessibility and keyboard navigation baseline must be enforced?
+    options:
+      - value: wcag-aa-keyboard
+        label: WCAG 2.1 AA + Full Keyboard Navigation
+        tradeoff_note: Accessible contrast, semantic landmarks, focus rings, and Esc/Tab flows; requires dedicated verification.
+      - value: semantic-baseline
+        label: Semantic HTML + Visible Focus Baseline
+        tradeoff_note: Lightweight and clean markup; may miss complex ARIA live-region announcements.
+    default: wcag-aa-keyboard
+    allow_creative_freedom: false
+
+  - id: motion_and_microinteractions
+    label: Motion & Micro-Interactions
+    priority: optional
+    mode_min: deep
+    question: How should transitions and stateful motion behave?
+    options:
+      - value: purposeful-reduced-motion
+        label: Purposeful Transitions + Reduced-Motion Safe
+        tradeoff_note: Clarifies state changes cleanly while honoring OS accessibility settings.
+      - value: instant-zero-motion
+        label: Instant State Switches (Minimal Motion)
+        tradeoff_note: Zero animation complexity and snappy feel; less visual continuity on drawer/tab switches.
+    default: purposeful-reduced-motion
+    allow_creative_freedom: true
+
+  - id: visual_direction
+    label: Color Palette, Surfaces & Typography
+    priority: optional
+    mode_min: deep
+    question: How constrained should surface tokens, palette, and typography be?
+    options:
+      - value: host-creative-system
+        label: Cohesive Token System (Host Creative Discretion)
+        tradeoff_note: Lets the host LLM craft a distinct, domain-appropriate visual identity within contrast rules.
+      - value: strict-neutral-slate
+        label: Neutral Surface Scale + Single Accent
+        tradeoff_note: Safe, timeless enterprise look; less expressive personality.
+    default: host-creative-system
+    allow_creative_freedom: true
+
+output_sections:
+  objective_framing: Establish clear user flows, intentional visual hierarchy, explicit boundary states, and accessible interaction ergonomics tailored to the target frontend stack.
+  hard_constraint_rules:
+    - Explicitly handle loading, empty, error, and disabled/read-only UI states alongside the happy path.
+    - Maintain accessible color contrast, visible focus indicators, and keyboard operability across interactive controls.
+    - Prevent horizontal overflow or clipped controls across target viewports.
+  freedom_guidance:
+    - Propose refined layout composition, typographic rhythm, spacing tokens, and micro-copy that elevate clarity without clutter.
+    - Choose semantic component decomposition and state hooks idiomatic to the detected frontend framework.
+  edge_cases_to_consider:
+    - Long or missing labels, zero-data empty states, slow network requests, and failed mutations requiring retry.
+    - Keyboard-only navigation (Tab order, Escape dismissal, focus restoration) and `prefers-reduced-motion`.
+    - Narrow mobile viewports, dark/light theme surface contrast, and concurrent rapid user clicks.
+  review_checklist:
+    - Visual hierarchy highlights the primary user action while secondary metadata stays scannable.
+    - Loading, empty, and error states render deliberately with actionable recovery paths.
+    - Interactive elements are keyboard-accessible, properly labeled, and free of layout overflow across breakpoints.

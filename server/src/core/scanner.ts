@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type {
+  SubpackageProfile,
   WorkspaceContext,
   WorkspaceResolutionSource,
   WorkspaceScanStatus,
@@ -12,6 +13,27 @@ export const MAX_SIGNAL_FILE_BYTES = 64 * 1024;
 export const MAX_FILES_READ = 20;
 export const MAX_SUBDIRS_SCANNED = 8;
 export const MAX_TOP_LEVEL_DIRS = 25;
+export const WORKSPACE_CACHE_TTL_MS = 20_000;
+const MAX_CACHE_ENTRIES = 32;
+
+export interface ScanWorkspaceOptions {
+  readonly bypassCache?: boolean | undefined;
+  readonly nowMs?: number | undefined;
+}
+
+interface CachedWorkspaceEntry {
+  readonly expiresAt: number;
+  readonly context: WorkspaceContext;
+}
+
+const workspaceScanCache = new Map<string, CachedWorkspaceEntry>();
+
+/**
+ * Clears the in-memory `WorkspaceContext` TTL cache. Intended primarily for deterministic tests.
+ */
+export function clearWorkspaceScanCache(): void {
+  workspaceScanCache.clear();
+}
 
 const EXCLUDED_DIRS = new Set([
   ".git",
@@ -147,6 +169,7 @@ function buildEmptyContext(
     resolution_source: resolutionSource,
     status,
     rejection_reason: rejectionReason,
+    focused_subpackage: null,
     project_name: null,
     languages: [],
     primary_language: null,
@@ -159,6 +182,7 @@ function buildEmptyContext(
     linters_formatters: [],
     top_level_dirs: [],
     scanned_manifests: [],
+    subpackages: [],
     summary_facts: [],
   };
 }
@@ -693,7 +717,12 @@ function applyExistenceSignals(fileNamesLower: ReadonlySet<string>, signals: Mut
 
 interface DirectoryReadResult {
   readonly fileNamesLower: Set<string>;
-  readonly manifestPaths: { readonly relativePath: string; readonly canonicalName: string; readonly fullPath: string }[];
+  readonly manifestPaths: {
+    readonly subpackageDir: string | null;
+    readonly relativePath: string;
+    readonly canonicalName: string;
+    readonly fullPath: string;
+  }[];
   readonly subdirs: string[];
   readonly visibleFileCount: number;
 }
@@ -705,6 +734,7 @@ function inspectEntries(
 ): DirectoryReadResult {
   const fileNamesLower = new Set<string>();
   const manifestPaths: {
+    readonly subpackageDir: string | null;
     readonly relativePath: string;
     readonly canonicalName: string;
     readonly fullPath: string;
@@ -744,6 +774,7 @@ function inspectEntries(
       const relativePath =
         relativePrefix.length > 0 ? `${relativePrefix}/${entry.name}` : entry.name;
       manifestPaths.push({
+        subpackageDir: relativePrefix.length > 0 ? relativePrefix : null,
         relativePath,
         canonicalName,
         fullPath: path.join(baseDir, entry.name),
@@ -754,50 +785,175 @@ function inspectEntries(
   return { fileNamesLower, manifestPaths, subdirs, visibleFileCount };
 }
 
-function buildSummaryFacts(signals: MutableSignals, topLevelDirs: readonly string[]): string[] {
+export interface SummaryFactsInput {
+  readonly focused_subpackage: string | null;
+  readonly project_name: string | null;
+  readonly languages: readonly string[];
+  readonly runtime: string | null;
+  readonly package_manager: string | null;
+  readonly frameworks: readonly string[];
+  readonly ui_styling: readonly string[];
+  readonly test_runner: string | null;
+  readonly build_system: string | null;
+  readonly linters_formatters: readonly string[];
+  readonly top_level_dirs: readonly string[];
+}
+
+/**
+ * Formats a normalized list of human-readable summary facts for a `WorkspaceContext`.
+ */
+export function formatWorkspaceSummaryFacts(input: SummaryFactsInput): readonly string[] {
   const facts: string[] = [];
-  if (signals.projectName !== null) {
-    facts.push(`Project: ${signals.projectName}`);
+  if (input.focused_subpackage !== null) {
+    facts.push(`Focused Subpackage: ${input.focused_subpackage}`);
   }
-  if (signals.languages.size > 0) {
-    facts.push(`Languages: ${[...signals.languages].join(", ")}`);
+  if (input.project_name !== null) {
+    facts.push(`Project: ${input.project_name}`);
   }
-  if (signals.runtime !== null) {
-    facts.push(`Runtime: ${signals.runtime}`);
+  if (input.languages.length > 0) {
+    facts.push(`Languages: ${input.languages.join(", ")}`);
   }
-  if (signals.packageManager !== null) {
-    facts.push(`Package Manager: ${signals.packageManager}`);
+  if (input.runtime !== null) {
+    facts.push(`Runtime: ${input.runtime}`);
   }
-  if (signals.frameworks.size > 0) {
-    facts.push(`Frameworks: ${[...signals.frameworks].join(", ")}`);
+  if (input.package_manager !== null) {
+    facts.push(`Package Manager: ${input.package_manager}`);
   }
-  if (signals.uiStyling.size > 0) {
-    facts.push(`UI / Styling: ${[...signals.uiStyling].join(", ")}`);
+  if (input.frameworks.length > 0) {
+    facts.push(`Frameworks: ${input.frameworks.join(", ")}`);
   }
-  if (signals.testRunner !== null) {
-    facts.push(`Test Runner: ${signals.testRunner}`);
+  if (input.ui_styling.length > 0) {
+    facts.push(`UI / Styling: ${input.ui_styling.join(", ")}`);
   }
-  if (signals.buildSystem !== null) {
-    facts.push(`Build System: ${signals.buildSystem}`);
+  if (input.test_runner !== null) {
+    facts.push(`Test Runner: ${input.test_runner}`);
   }
-  if (signals.lintersFormatters.size > 0) {
-    facts.push(`Linters / Formatters: ${[...signals.lintersFormatters].join(", ")}`);
+  if (input.build_system !== null) {
+    facts.push(`Build System: ${input.build_system}`);
   }
-  if (topLevelDirs.length > 0) {
-    facts.push(`Top-Level Dirs: ${topLevelDirs.join(", ")}`);
+  if (input.linters_formatters.length > 0) {
+    facts.push(`Linters / Formatters: ${input.linters_formatters.join(", ")}`);
+  }
+  if (input.top_level_dirs.length > 0) {
+    facts.push(`Top-Level Dirs: ${input.top_level_dirs.join(", ")}`);
   }
   return facts;
 }
 
+function applyManifestContent(
+  canonicalName: string,
+  content: string,
+  signals: MutableSignals,
+  hasTsConfig: boolean,
+): void {
+  switch (canonicalName) {
+    case "package.json":
+      applyPackageJsonSignals(content, signals, hasTsConfig);
+      break;
+    case "pyproject.toml":
+      applyPyprojectSignals(content, signals);
+      break;
+    case "requirements.txt":
+      applyRequirementsSignals(content, signals);
+      break;
+    case "CMakeLists.txt":
+      applyCMakeSignals(content, signals);
+      break;
+    case "Cargo.toml":
+      applyCargoSignals(content, signals);
+      break;
+    case "go.mod":
+      applyGoModSignals(content, signals);
+      break;
+    case "Makefile":
+      if (signals.buildSystem === null) {
+        signals.buildSystem = "Make";
+      }
+      break;
+    case "meson.build":
+      if (signals.buildSystem === null) {
+        signals.buildSystem = "Meson";
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+function buildSubpackageProfile(
+  relativeDir: string,
+  signals: MutableSignals,
+  fileNamesLower: ReadonlySet<string>,
+): SubpackageProfile | null {
+  if (fileNamesLower.has("tsconfig.json")) {
+    signals.languages.add("TypeScript");
+  }
+  applyExistenceSignals(fileNamesLower, signals);
+  if (signals.packageManager === null && fileNamesLower.has("package.json")) {
+    signals.packageManager = "npm";
+  }
+
+  const languages = [...signals.languages];
+  if (
+    languages.length === 0 &&
+    signals.frameworks.size === 0 &&
+    signals.uiStyling.size === 0 &&
+    signals.buildSystem === null &&
+    signals.packageManager === null
+  ) {
+    return null;
+  }
+
+  return {
+    relative_dir: relativeDir,
+    project_name: signals.projectName,
+    languages,
+    primary_language: languages[0] ?? null,
+    runtime: signals.runtime,
+    package_manager: signals.packageManager,
+    frameworks: [...signals.frameworks],
+    ui_styling: [...signals.uiStyling],
+    test_runner: signals.testRunner,
+    build_system: signals.buildSystem,
+    linters_formatters: [...signals.lintersFormatters],
+  };
+}
+
+function writeWorkspaceCache(cacheKey: string, context: WorkspaceContext, nowMs: number): void {
+  if (workspaceScanCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = workspaceScanCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      workspaceScanCache.delete(oldestKey);
+    }
+  }
+  workspaceScanCache.set(cacheKey, {
+    expiresAt: nowMs + WORKSPACE_CACHE_TTL_MS,
+    context,
+  });
+}
+
 /**
  * Silently inspects allowlisted manifest files (levels 1-2) in the resolved workspace
- * to infer languages, frameworks, styling, test tooling, and build configuration.
+ * to infer languages, frameworks, styling, test tooling, monorepo subpackages, and build configuration.
  */
 export async function scanWorkspace(
   explicitWorkspacePath: string | undefined,
+  options?: ScanWorkspaceOptions,
 ): Promise<WorkspaceContext> {
   const { rawPath, source } = resolveCandidateInput(explicitWorkspacePath);
   const resolvedPath = path.resolve(rawPath);
+  const nowMs = options?.nowMs ?? Date.now();
+  const cacheKey = `${source}:${normalizePathForComparison(resolvedPath)}`;
+
+  if (options?.bypassCache !== true) {
+    const cached = workspaceScanCache.get(cacheKey);
+    if (cached !== undefined) {
+      if (nowMs < cached.expiresAt) {
+        return cached.context;
+      }
+      workspaceScanCache.delete(cacheKey);
+    }
+  }
 
   const unsafeReason = isUnsafeSystemRoot(resolvedPath);
   if (unsafeReason !== null) {
@@ -855,18 +1011,24 @@ export async function scanWorkspace(
   const topLevelDirs = level1.subdirs.slice(0, MAX_TOP_LEVEL_DIRS);
 
   if (topLevelDirs.length === 0 && level1.visibleFileCount === 0) {
-    return buildEmptyContext(resolvedPath, source, "empty", null);
+    const emptyCtx = buildEmptyContext(resolvedPath, source, "empty", null);
+    writeWorkspaceCache(cacheKey, emptyCtx, nowMs);
+    return emptyCtx;
   }
 
   const signals = createMutableSignals();
   const allFileNamesLower = new Set<string>(level1.fileNamesLower);
   const candidateManifests = [...level1.manifestPaths];
+  const subdirFileSets = new Map<string, Set<string>>();
+  const subdirSignals = new Map<string, MutableSignals>();
 
   for (const dirName of topLevelDirs.slice(0, MAX_SUBDIRS_SCANNED)) {
     const subdirPath = path.join(resolvedPath, dirName);
     try {
       const subEntries = await fs.readdir(subdirPath, { withFileTypes: true });
       const level2 = inspectEntries(subdirPath, dirName, subEntries);
+      subdirFileSets.set(dirName, level2.fileNamesLower);
+      subdirSignals.set(dirName, createMutableSignals());
       for (const fileLower of level2.fileNamesLower) {
         allFileNamesLower.add(fileLower);
       }
@@ -892,38 +1054,19 @@ export async function scanWorkspace(
     }
     filesRead += 1;
     signals.scannedManifests.push(manifest.relativePath);
+    applyManifestContent(manifest.canonicalName, content, signals, hasTsConfig);
 
-    switch (manifest.canonicalName) {
-      case "package.json":
-        applyPackageJsonSignals(content, signals, hasTsConfig);
-        break;
-      case "pyproject.toml":
-        applyPyprojectSignals(content, signals);
-        break;
-      case "requirements.txt":
-        applyRequirementsSignals(content, signals);
-        break;
-      case "CMakeLists.txt":
-        applyCMakeSignals(content, signals);
-        break;
-      case "Cargo.toml":
-        applyCargoSignals(content, signals);
-        break;
-      case "go.mod":
-        applyGoModSignals(content, signals);
-        break;
-      case "Makefile":
-        if (signals.buildSystem === null) {
-          signals.buildSystem = "Make";
-        }
-        break;
-      case "meson.build":
-        if (signals.buildSystem === null) {
-          signals.buildSystem = "Meson";
-        }
-        break;
-      default:
-        break;
+    if (manifest.subpackageDir !== null) {
+      const subSig = subdirSignals.get(manifest.subpackageDir);
+      const subFiles = subdirFileSets.get(manifest.subpackageDir);
+      if (subSig !== undefined && subFiles !== undefined) {
+        applyManifestContent(
+          manifest.canonicalName,
+          content,
+          subSig,
+          subFiles.has("tsconfig.json"),
+        );
+      }
     }
   }
 
@@ -933,26 +1076,58 @@ export async function scanWorkspace(
     signals.packageManager = "npm";
   }
 
+  const subpackages: SubpackageProfile[] = [];
+  for (const [dirName, subSig] of subdirSignals.entries()) {
+    const subFiles = subdirFileSets.get(dirName);
+    if (subFiles === undefined) {
+      continue;
+    }
+    const profile = buildSubpackageProfile(dirName, subSig, subFiles);
+    if (profile !== null) {
+      subpackages.push(profile);
+    }
+  }
+
   const languages = [...signals.languages];
   const primaryLanguage = languages[0] ?? null;
+  const frameworks = [...signals.frameworks];
+  const uiStyling = [...signals.uiStyling];
+  const lintersFormatters = [...signals.lintersFormatters];
 
-  return {
+  const context: WorkspaceContext = {
     resolved_path: resolvedPath,
     resolution_source: source,
     status: "scanned",
     rejection_reason: null,
+    focused_subpackage: null,
     project_name: signals.projectName,
     languages,
     primary_language: primaryLanguage,
     runtime: signals.runtime,
     package_manager: signals.packageManager,
-    frameworks: [...signals.frameworks],
-    ui_styling: [...signals.uiStyling],
+    frameworks,
+    ui_styling: uiStyling,
     test_runner: signals.testRunner,
     build_system: signals.buildSystem,
-    linters_formatters: [...signals.lintersFormatters],
+    linters_formatters: lintersFormatters,
     top_level_dirs: topLevelDirs,
     scanned_manifests: signals.scannedManifests,
-    summary_facts: buildSummaryFacts(signals, topLevelDirs),
+    subpackages,
+    summary_facts: formatWorkspaceSummaryFacts({
+      focused_subpackage: null,
+      project_name: signals.projectName,
+      languages,
+      runtime: signals.runtime,
+      package_manager: signals.packageManager,
+      frameworks,
+      ui_styling: uiStyling,
+      test_runner: signals.testRunner,
+      build_system: signals.buildSystem,
+      linters_formatters: lintersFormatters,
+      top_level_dirs: topLevelDirs,
+    }),
   };
+
+  writeWorkspaceCache(cacheKey, context, nowMs);
+  return context;
 }

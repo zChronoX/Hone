@@ -197,7 +197,8 @@ describe("Hone MCP server (serveStdio dual-era integration)", () => {
       action: "accept",
       content: {
         delivery_scope: "mvp-focused",
-        architecture_posture: "modular-clean",
+        state_and_persistence: "stateless-pure",
+        architecture_boundaries: "modular-clean",
         verification_depth: "smoke-tests",
         custom_notes: "Use zero external runtime dependencies",
       },
@@ -245,7 +246,8 @@ describe("Hone MCP server (serveStdio dual-era integration)", () => {
       action: "accept",
       content: {
         delivery_scope: "production-complete",
-        architecture_posture: "pragmatic-minimal",
+        state_and_persistence: "stateless-pure",
+        architecture_boundaries: "pragmatic-minimal",
         verification_depth: "unit-and-integration",
       },
     }));

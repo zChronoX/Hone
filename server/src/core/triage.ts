@@ -52,6 +52,23 @@ const PRIORITY_RANK: Readonly<Record<SlotPriority, number>> = {
   optional: 2,
 };
 
+const FRONTEND_FRAMEWORKS = new Set([
+  "React",
+  "Next.js",
+  "Vue",
+  "Svelte",
+  "SvelteKit",
+  "Angular",
+]);
+
+const FRONTEND_PROMPT_PATTERNS: readonly (readonly [RegExp, string])[] = [
+  [/\bnext\.?js\b/i, "Next.js"],
+  [/\breact\b/i, "React"],
+  [/\bvue(?:\.?js)?\b/i, "Vue"],
+  [/\bsvelte(?:kit)?\b/i, "Svelte"],
+  [/\bangular\b/i, "Angular"],
+];
+
 const STACK_MENTION_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/\btypescript\b/i, "TypeScript"],
   [/\bjavascript\b|\bnode\.?js\b/i, "JavaScript / Node.js"],
@@ -59,11 +76,7 @@ const STACK_MENTION_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/\brust\b|\bcargo\b|\baxum\b|\btokio\b/i, "Rust"],
   [/\bgolang\b|\b(?:in|using|with)\s+go\b|\bgo\s+(?:service|api|cli|module)\b/i, "Go"],
   [/\bc\+\+\b|\bcmake\b|\b(?:in|using|ansi)\s+c\b/i, "C / C++"],
-  [/\bnext\.?js\b/i, "Next.js"],
-  [/\breact\b/i, "React"],
-  [/\bvue(?:\.?js)?\b/i, "Vue"],
-  [/\bsvelte(?:kit)?\b/i, "Svelte"],
-  [/\bangular\b/i, "Angular"],
+  ...FRONTEND_PROMPT_PATTERNS,
 ];
 
 const UI_STYLING_MENTION_PATTERNS: readonly (readonly [RegExp, string])[] = [
@@ -174,6 +187,19 @@ function tryResolveFromPrompt(slot: TriageSlot, corpus: string): AutoResolvedSlo
     }
   }
 
+  if (slot.auto_resolve_from === "frontend_framework") {
+    const frontendMatch = matchPatternList(corpus, FRONTEND_PROMPT_PATTERNS);
+    if (frontendMatch !== null) {
+      return {
+        id: slot.id,
+        label: slot.label,
+        resolved_value: frontendMatch,
+        stage: "prompt",
+        reason: "Frontend framework explicitly specified in prompt or pre-extracted facts.",
+      };
+    }
+  }
+
   if (slot.auto_resolve_from === "ui_styling") {
     const stylingMatch = matchPatternList(corpus, UI_STYLING_MENTION_PATTERNS);
     if (stylingMatch !== null) {
@@ -236,6 +262,12 @@ function resolveKeyFromWorkspace(
       return workspace.package_manager;
     case "frameworks":
       return workspace.frameworks.length > 0 ? workspace.frameworks.join(", ") : null;
+    case "frontend_framework": {
+      const matched = workspace.frameworks.filter((framework) =>
+        FRONTEND_FRAMEWORKS.has(framework),
+      );
+      return matched.length > 0 ? matched.join(", ") : null;
+    }
     case "ui_styling":
       return workspace.ui_styling.length > 0 ? workspace.ui_styling.join(", ") : null;
     case "test_runner":

@@ -36,6 +36,7 @@ export const WORKSPACE_AUTO_RESOLVE_KEYS = [
   "runtime",
   "package_manager",
   "frameworks",
+  "frontend_framework",
   "ui_styling",
   "test_runner",
   "build_system",
@@ -47,6 +48,37 @@ export const WorkspaceAutoResolveKeySchema = z.enum(WORKSPACE_AUTO_RESOLVE_KEYS)
 export type WorkspaceAutoResolveKey = z.infer<typeof WorkspaceAutoResolveKeySchema>;
 
 /**
+ * Stack summary for a level-2 monorepo subpackage (e.g., `frontend/` or `server/`).
+ */
+export const SubpackageProfileSchema = z.object({
+  relative_dir: z.string().trim().min(1),
+  project_name: z.string().nullable(),
+  languages: z.array(z.string()),
+  primary_language: z.string().nullable(),
+  runtime: z.string().nullable(),
+  package_manager: z.string().nullable(),
+  frameworks: z.array(z.string()),
+  ui_styling: z.array(z.string()),
+  test_runner: z.string().nullable(),
+  build_system: z.string().nullable(),
+  linters_formatters: z.array(z.string()),
+});
+
+export interface SubpackageProfile {
+  readonly relative_dir: string;
+  readonly project_name: string | null;
+  readonly languages: readonly string[];
+  readonly primary_language: string | null;
+  readonly runtime: string | null;
+  readonly package_manager: string | null;
+  readonly frameworks: readonly string[];
+  readonly ui_styling: readonly string[];
+  readonly test_runner: string | null;
+  readonly build_system: string | null;
+  readonly linters_formatters: readonly string[];
+}
+
+/**
  * Normalized summary of project stack and layout discovered from allowlisted manifests.
  */
 export const WorkspaceContextSchema = z.object({
@@ -54,6 +86,7 @@ export const WorkspaceContextSchema = z.object({
   resolution_source: WorkspaceResolutionSourceSchema,
   status: WorkspaceScanStatusSchema,
   rejection_reason: z.string().nullable(),
+  focused_subpackage: z.string().nullable(),
   project_name: z.string().nullable(),
   languages: z.array(z.string()),
   primary_language: z.string().nullable(),
@@ -66,6 +99,7 @@ export const WorkspaceContextSchema = z.object({
   linters_formatters: z.array(z.string()),
   top_level_dirs: z.array(z.string()),
   scanned_manifests: z.array(z.string()),
+  subpackages: z.array(SubpackageProfileSchema),
   summary_facts: z.array(z.string()),
 });
 
@@ -74,6 +108,7 @@ export interface WorkspaceContext {
   readonly resolution_source: WorkspaceResolutionSource;
   readonly status: WorkspaceScanStatus;
   readonly rejection_reason: string | null;
+  readonly focused_subpackage: string | null;
   readonly project_name: string | null;
   readonly languages: readonly string[];
   readonly primary_language: string | null;
@@ -86,5 +121,6 @@ export interface WorkspaceContext {
   readonly linters_formatters: readonly string[];
   readonly top_level_dirs: readonly string[];
   readonly scanned_manifests: readonly string[];
+  readonly subpackages: readonly SubpackageProfile[];
   readonly summary_facts: readonly string[];
 }

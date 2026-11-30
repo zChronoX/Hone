@@ -1,40 +1,51 @@
 import type { McpServer } from "@modelcontextprotocol/server";
-import {
-  BOOTSTRAP_TRIAGE_SLOTS,
-  renderRefinedSpecification,
-} from "../core/bootstrap-slots.js";
 import { runInteractionAdapter } from "../core/elicitation.js";
+import { routeDomainPack } from "../core/router.js";
 import { scanWorkspace } from "../core/scanner.js";
+import { synthesizeSpecification } from "../core/synthesizer.js";
 import { runTriageEngine } from "../core/triage.js";
-import { RefinePromptInputSchema } from "../schemas/tool-inputs.js";
+import type { DomainPack } from "../schemas/domain-pack.js";
+import { type DomainId, RefinePromptInputSchema } from "../schemas/tool-inputs.js";
 
 const HOST_PRESENTATION_DIRECTIVE =
   "HOST PRESENTATION DIRECTIVE: Output the complete '# Hone Refined Specification' Markdown document above verbatim in your chat response so the user can read and copy it directly. Do not replace it with a brief summary. Unless the user explicitly asked you to implement code immediately, pause after presenting the specification and wait for confirmation.";
 
 /**
  * Registers the primary `refine_prompt` tool wired to the silent Workspace Scanner,
- * 3-stage Triage Engine, and Dual-Path Interaction Adapter.
+ * Domain Pack Router, 3-stage Triage Engine, Dual-Path Interaction Adapter, and Spec Synthesizer.
  */
-export function registerRefinePromptTool(server: McpServer): void {
+export function registerRefinePromptTool(
+  server: McpServer,
+  packs: ReadonlyMap<DomainId, DomainPack>,
+): void {
   server.registerTool(
     "refine_prompt",
     {
       title: "Refine Prompt",
       description:
-        "Transform an underspecified prompt into a structured 5-section technical or design specification using silent workspace discovery, 3-stage triage, and native Elicitation or conversational fallback. IMPORTANT: When this tool returns '# Hone Refined Specification', you MUST output the complete Markdown specification verbatim in your chat response rather than summarizing it.",
+        "Transform an underspecified prompt into a structured 5-section technical or design specification using silent workspace discovery, Domain Pack routing, 3-stage triage, and native Elicitation or conversational fallback. IMPORTANT: When this tool returns '# Hone Refined Specification', you MUST output the complete Markdown specification verbatim in your chat response rather than summarizing it.",
       inputSchema: RefinePromptInputSchema,
     },
     async (input, ctx) => {
-      const workspace = await scanWorkspace(input.workspace_path);
+      const scannedWorkspace = await scanWorkspace(input.workspace_path);
 
-      const triage = runTriageEngine({
-        slots: BOOTSTRAP_TRIAGE_SLOTS,
-        mode: input.mode,
+      const route = routeDomainPack({
+        packs,
         prompt: input.prompt,
         detected_domain: input.detected_domain,
         already_specified_facts: input.already_specified_facts,
         detected_constraints: input.detected_constraints,
-        workspace,
+        workspace: scannedWorkspace,
+      });
+
+      const triage = runTriageEngine({
+        slots: route.pack.slots,
+        mode: input.mode,
+        prompt: input.prompt,
+        detected_domain: route.pack.id,
+        already_specified_facts: input.already_specified_facts,
+        detected_constraints: input.detected_constraints,
+        workspace: route.focused_workspace,
       });
 
       const outcome = runInteractionAdapter({
@@ -62,12 +73,13 @@ export function registerRefinePromptTool(server: McpServer): void {
         };
       }
 
-      const specification = renderRefinedSpecification({
+      const specification = synthesizeSpecification({
         prompt: input.prompt,
         mode: input.mode,
         resolution_source: outcome.resolution_source,
-        workspace,
-        detected_domain: input.detected_domain,
+        pack: route.pack,
+        matched_by: route.matched_by,
+        workspace: route.focused_workspace,
         already_specified_facts: input.already_specified_facts,
         detected_constraints: input.detected_constraints,
         auto_resolved: triage.auto_resolved,
