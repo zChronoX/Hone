@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   clearDomainPackCache,
   composeDomainPacks,
@@ -17,6 +17,7 @@ import {
   DEFAULT_MAX_QUICK_QUESTIONS,
   runTriageEngine,
 } from "../src/core/triage.js";
+import type { DomainPack } from "../src/schemas/domain-pack.js";
 import { createHoneServer } from "../src/server.js";
 import { exportSpecFile } from "../src/tools/export-spec.js";
 
@@ -30,6 +31,7 @@ describe("Phase 4: All 5 Domain Packs, Dual-Pack Composition, Weighted Routing &
   }
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     clearDomainPackCache();
     clearWorkspaceScanCache();
     while (tempDirs.length > 0) {
@@ -267,5 +269,214 @@ describe("Phase 4: All 5 Domain Packs, Dual-Pack Composition, Weighted Routing &
       await client.close();
       await server.close();
     }
+  });
+
+  it("blocks export_spec when targetPath is a symbolic link or traverses a directory junction", async () => {
+    const workspaceDir = await makeTempDir("hone-export-symlink-ws-");
+    const outsideDir = await makeTempDir("hone-export-symlink-out-");
+    const outsideFile = path.join(outsideDir, "outside-secret.md");
+    await fs.writeFile(outsideFile, "ORIGINAL_SECRET_CONTENT", "utf8");
+
+    const linkedDir = path.join(workspaceDir, "linked-dir");
+    let createdDirLink = false;
+    try {
+      await fs.symlink(
+        outsideDir,
+        linkedDir,
+        process.platform === "win32" ? "junction" : "dir",
+      );
+      createdDirLink = true;
+    } catch {
+      // Unprivileged environments may block directory symlinks; junctions work on Windows.
+    }
+
+    if (createdDirLink) {
+      await expect(
+        exportSpecFile({
+          specification_markdown: "# Escape Attempt",
+          workspace_path: workspaceDir,
+          output_path: "linked-dir/SPEC.md",
+          overwrite: true,
+        }),
+      ).rejects.toThrow(/symlink/i);
+    }
+
+    const symlinkTarget = path.join(workspaceDir, "SPEC.md");
+    let createdFileSymlink = false;
+    try {
+      await fs.symlink(outsideFile, symlinkTarget, "file");
+      createdFileSymlink = true;
+    } catch {
+      // Unprivileged Windows accounts without Developer Mode throw EPERM for file symlinks.
+    }
+
+    if (createdFileSymlink) {
+      await expect(
+        exportSpecFile({
+          specification_markdown: "# Overwrite Attempt",
+          workspace_path: workspaceDir,
+          output_path: "SPEC.md",
+          overwrite: true,
+        }),
+      ).rejects.toThrow(/symbolic link|symlink/i);
+    } else {
+      const realLstat = fs.lstat.bind(fs);
+      const lstatSpy = vi
+        .spyOn(fs, "lstat")
+        .mockImplementation(async (target) => {
+          if (path.resolve(String(target)) === path.resolve(symlinkTarget)) {
+            return {
+              isSymbolicLink: () => true,
+            } as Awaited<ReturnType<typeof fs.lstat>>;
+          }
+          return realLstat(target);
+        });
+
+      await expect(
+        exportSpecFile({
+          specification_markdown: "# Overwrite Attempt",
+          workspace_path: workspaceDir,
+          output_path: "SPEC.md",
+          overwrite: true,
+        }),
+      ).rejects.toThrow(/symbolic link/i);
+      expect(lstatSpy).toHaveBeenCalled();
+    }
+
+    expect(await fs.readFile(outsideFile, "utf8")).toBe("ORIGINAL_SECRET_CONTENT");
+  });
+
+  it("does not auto-compose a vertical pack when detected_domain is explicitly general-catchall", async () => {
+    const emptyDir = await makeTempDir("hone-catchall-hint-");
+    const workspace = await scanWorkspace(emptyDir);
+    const packs = getBundledDomainPacks();
+
+    const catchallOnly = routeDomainPack({
+      packs,
+      prompt: "Prepare an onboarding guide for our REST OpenAPI API dashboard workflow",
+      detected_domain: "general-catchall",
+      workspace,
+    });
+    expect(catchallOnly.primary_pack.id).toBe("general-catchall");
+    expect(catchallOnly.secondary_pack).toBeNull();
+    expect(catchallOnly.matched_by).toBe("host_hint");
+
+    const explicitSecondary = routeDomainPack({
+      packs,
+      prompt: "Prepare an API onboarding guide",
+      detected_domain: "general-catchall",
+      secondary_domain: "product-api-spec",
+      workspace,
+    });
+    expect(explicitSecondary.primary_pack.id).toBe("general-catchall");
+    expect(explicitSecondary.secondary_pack?.id).toBe("product-api-spec");
+  });
+
+  it("preserves primary_pack_id quota in selectQuickQuestionsBalanced even when secondary slots rank higher", async () => {
+    const emptyDir = await makeTempDir("hone-primary-quota-");
+    const workspace = await scanWorkspace(emptyDir);
+
+    const primaryPack: DomainPack = {
+      id: "primary-domain",
+      name: "Primary Domain",
+      description: "Primary test pack",
+      trigger_keywords: ["primary"],
+      workspace_detectors: {},
+      slots: [
+        {
+          id: "p_high_1",
+          label: "Primary High 1",
+          priority: "high",
+          mode_min: "quick",
+          question: "Primary 1?",
+          options: [
+            { value: "a", label: "A", tradeoff_note: "A note" },
+            { value: "b", label: "B", tradeoff_note: "B note" },
+          ],
+          default: "a",
+          allow_creative_freedom: true,
+        },
+        {
+          id: "p_high_2",
+          label: "Primary High 2",
+          priority: "high",
+          mode_min: "quick",
+          question: "Primary 2?",
+          options: [
+            { value: "a", label: "A", tradeoff_note: "A note" },
+            { value: "b", label: "B", tradeoff_note: "B note" },
+          ],
+          default: "a",
+          allow_creative_freedom: true,
+        },
+      ],
+      output_sections: {
+        objective_framing: "Primary framing",
+        hard_constraint_rules: ["Rule"],
+        freedom_guidance: ["Guide"],
+        edge_cases_to_consider: ["Edge"],
+        review_checklist: ["Check"],
+      },
+    };
+
+    const secondaryPack: DomainPack = {
+      id: "secondary-domain",
+      name: "Secondary Domain",
+      description: "Secondary test pack",
+      trigger_keywords: ["secondary"],
+      workspace_detectors: {},
+      slots: [
+        {
+          id: "s_crit_1",
+          label: "Secondary Critical 1",
+          priority: "critical",
+          mode_min: "quick",
+          question: "Secondary 1?",
+          options: [
+            { value: "a", label: "A", tradeoff_note: "A note" },
+            { value: "b", label: "B", tradeoff_note: "B note" },
+          ],
+          default: "a",
+          allow_creative_freedom: false,
+        },
+        {
+          id: "s_crit_2",
+          label: "Secondary Critical 2",
+          priority: "critical",
+          mode_min: "quick",
+          question: "Secondary 2?",
+          options: [
+            { value: "a", label: "A", tradeoff_note: "A note" },
+            { value: "b", label: "B", tradeoff_note: "B note" },
+          ],
+          default: "a",
+          allow_creative_freedom: false,
+        },
+      ],
+      output_sections: {
+        objective_framing: "Secondary framing",
+        hard_constraint_rules: ["Rule"],
+        freedom_guidance: ["Guide"],
+        edge_cases_to_consider: ["Edge"],
+        review_checklist: ["Check"],
+      },
+    };
+
+    const composed = composeDomainPacks(primaryPack, secondaryPack);
+    const triage = runTriageEngine({
+      slots: composed.slots,
+      mode: "quick",
+      prompt: "Need a balanced plan",
+      detected_domain: composed.id,
+      primary_pack_id: primaryPack.id,
+      workspace,
+      max_quick_questions: 3,
+    });
+
+    const selectedIds = triage.open_questions.map((q) => q.id);
+    const primaryCount = selectedIds.filter((id) => id.startsWith("p_")).length;
+    const secondaryCount = selectedIds.filter((id) => id.startsWith("s_")).length;
+    expect(primaryCount).toBe(2);
+    expect(secondaryCount).toBe(1);
   });
 });

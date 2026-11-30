@@ -1,6 +1,6 @@
 # Hone (`hone-mcp`) — Architecture Document
 
-> **Document status:** v1.6 (Living Document — Phases 0–5 Complete)  
+> **Document status:** v1.7 (Living Document — Phases 0–5 + v0.1.0 Release Features Complete)  
 > **Purpose:** Define the vision, technical decisions, system architecture, known limitations, and incremental roadmap for **Hone**, an MCP server dedicated to turning underspecified prompts into high-precision technical and design specifications.  
 > **Repository policy:** All repository documentation, code, comments, logs, configuration, and commit messages are written in clean, professional English, with zero emojis anywhere in source files, comments, or runtime logs.
 
@@ -53,7 +53,7 @@ In day-to-day work with advanced LLMs — especially across software engineering
 
 ## 3. Three Operating Modes
 
-The server exposes a coherent entry point (health check tool `ping`, primary tool `refine_prompt`, safe export tool `export_spec`, plus slash-prompts for chat convenience) across three depth levels. Under the default `.mcp.json` server key `hone`, clients namespace the slash-prompts cleanly (for example `/mcp.hone.refine-auto` or `/hone:refine-auto`), avoiding redundant `hone.hone-*` naming:
+The server exposes a coherent entry point (health check tool `ping`, primary tool `refine_prompt`, safe export tool `export_spec`, post-build audit tool `verify_against_spec`, plus slash-prompts for chat convenience) across three depth levels, closing the **Refine -> Build -> Verify** loop. Under the default `.mcp.json` server key `hone`, clients namespace the slash-prompts cleanly (for example `/mcp.hone.refine-auto` or `/hone:refine-auto`), avoiding redundant `hone.hone-*` naming:
 
 | Mode | Target User Profile | Server Behavior | Output Produced |
 | :--- | :--- | :--- | :--- |
@@ -66,11 +66,11 @@ The server exposes a coherent entry point (health check tool `ping`, primary too
 ## 4. System Architecture
 
 ### 4.1 MCP Interface Layer
-* Exposes the primary `refine_prompt` tool (alongside `ping` for connectivity checks and `export_spec` for workspace-contained `SPEC.md` writing).
+* Exposes `refine_prompt` (primary specification engine), `export_spec` (workspace-contained `SPEC.md` writer), `verify_against_spec` (post-implementation audit package generator), and `ping` (connectivity check).
 * Accepts the raw prompt, chosen operating mode, optional workspace path, host-pre-extracted metadata (including `detected_domain` and `secondary_domain` hints), and optional fallback `answers`.
-* Exposes slash-prompts (`refine-auto`, `refine-quick`, `refine-deep`) for single-command invocation in chat.
-* Returns resolved specifications as dual `TextContent` blocks (`annotations.audience: ["user", "assistant"]` on the `# Hone Refined Specification` Markdown body plus an `["assistant"]` presentation directive) so agent-mode hosts render the full specification verbatim in chat rather than collapsing it into a tool-output summary.
-* Exposes CLI diagnostic flags (`--version`, `--help`, `--check`) on the `hone-mcp` entry point so terminal users can inspect package metadata, Node compatibility, and YAML pack health without opening a stdio session.
+* Exposes slash-prompts (`refine-auto`, `refine-quick`, `refine-deep`, and `verify-spec`) for single-command invocation in chat.
+* Returns resolved specifications and verification audit packages as dual `TextContent` blocks (`annotations.audience: ["user", "assistant"]` on the primary Markdown document plus an `["assistant"]` presentation or verification directive) so agent-mode hosts present full output or conduct structured audits consistently.
+* Exposes CLI commands and diagnostic flags (`init`, `--version`, `--help`, `--check`) on the `hone-mcp` entry point so terminal users can bootstrap client configurations, inspect package metadata, verify Node compatibility, and validate YAML packs without opening a stdio session.
 
 ### 4.2 Domain Router & Pack Loader
 * Loads and validates bundled Domain Packs against Zod v4 schemas (`domain-pack.ts`) at startup, resolving `server/packs/*.yaml` relative to `import.meta.url` so both local builds and `npx hone-mcp` runs locate assets reliably. Also loads optional project-local custom packs in `.hone/packs/*.yaml` validated with the same `DomainPackSchema`, allowing teams to extend or override built-in packs per repository.
@@ -106,9 +106,21 @@ Compiles the final prompt or specification in clean, scannable Markdown with fiv
 5. **Edge Cases, Acceptance Criteria & Review Checklist** (objective criteria to verify final output).
 
 ### 4.7 Safe Specification Export (`export_spec`)
-* Validates target workspace safety via `scanWorkspace` before writing (rejecting system roots, bare home directories, or missing roots).
+* Validates target workspace safety via `scanWorkspace` (`core/path-safety.ts`) before writing (rejecting system roots, bare home directories, or missing roots).
 * Enforces strict relative workspace containment on `output_path` (default `SPEC.md`): rejects null bytes, absolute or UNC paths, `..` traversal segments, protected `.git` and `node_modules` directories, secret filenames flagged by `isForbiddenFileName`, non-`.md` extensions, and symlink escapes verified with `fs.realpath`.
 * Protects existing files when `overwrite: false`, guarantees a `- [ ]` review checklist is present (appending `## Verification Checklist` if omitted), creates parent subdirectories as needed, and returns normalized forward-slash `relative_path`, `bytes_written`, and `has_review_checklist: true`.
+
+### 4.8 Post-Build Specification Verification (`verify_against_spec`)
+* Closes the **Refine -> Build -> Verify** workflow by auditing actual workspace changes against `SPEC.md` (or a custom relative `.md` `spec_path`).
+* Reuses the same workspace and `path-safety.ts` containment guards as `export_spec` (plus a `128 KB` spec size cap), parses Markdown checklist items (`- [ ]` / `- [x]`) and `## 2. Hard Constraints` lines while ignoring fenced code blocks.
+* Collects Git workspace evidence exclusively via `execFile` (zero shell interpolation, `5s` timeout), validating optional `git_ref` inputs against `^(?!-)[a-zA-Z0-9._/~^-]{1,100}$` to block CLI flag injection. Degrades cleanly with `git_available: false` outside Git repositories.
+* Filters `git status`, `changed_files`, `untracked_files`, `git diff --stat`, and bounded unified diffs (`24 KB` safety cap when `include_diff_excerpt` is true) to exclude secret filenames (`isForbiddenFileName`), lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, etc.), and binary files.
+* Returns dual `TextContent` blocks: `# Hone Verification Audit Package` (`audience: ["user", "assistant"]`) and `HOST VERIFICATION DIRECTIVE` (`audience: ["assistant"]`) instructing the host LLM to evaluate every checklist item as `PASS`, `FAIL`, or `UNVERIFIED` and propose only strictly necessary fixes.
+
+### 4.9 Client Bootstrap & Idempotent Rules (`hone-mcp init`)
+* Provides zero-friction project setup via `hone-mcp init` with `--client <vscode|cursor|claude|all>` (default `vscode`), `--workspace <dir>`, `--with-rules`, `--local`, and `--dry-run`.
+* Performs safe JSON merging under `mcpServers.hone` in `.mcp.json` (VS Code) and `.cursor/mcp.json` (Cursor) preserving all existing servers and root keys, prints ready-to-run `claude mcp add hone -- ...` commands for Claude Code, and rejects malformed JSON files without overwriting them.
+* When `--with-rules` is passed, idempotently upserts agent workflow rules into `.github/copilot-instructions.md` and `CLAUDE.md` bounded by `<!-- hone-mcp:start -->` and `<!-- hone-mcp:end -->` markers so existing repository instructions remain untouched.
 
 ---
 
@@ -148,10 +160,12 @@ hone-mcp/
 ├── server/                     # TypeScript runtime (npm package: hone-mcp)
 │   ├── src/
 │   │   ├── index.ts            # Stdio entry point (CLI bin)
+│   │   ├── cli.ts              # CLI commands (`init`, `--version`, `--help`, `--check`)
 │   │   ├── server.ts           # McpServer factory and tool/prompt registration
-│   │   ├── tools/              # MCP tool definitions (ping, refine_prompt, export_spec)
-│   │   ├── prompts/            # Slash-prompts (refine-auto, refine-quick, refine-deep)
+│   │   ├── tools/              # MCP tool definitions (ping, refine_prompt, export_spec, verify_against_spec)
+│   │   ├── prompts/            # Slash-prompts (refine-auto, refine-quick, refine-deep, verify-spec)
 │   │   ├── core/
+│   │   │   ├── path-safety.ts  # Shared workspace & relative Markdown containment guards
 │   │   │   ├── router.ts       # Domain Pack selection and composition
 │   │   │   ├── scanner.ts      # Safe Workspace Context Discovery
 │   │   │   ├── triage.ts       # 3-stage anti-obvious-question engine
@@ -182,7 +196,7 @@ hone-mcp/
 
 | Limitation / Risk | Impact | Mitigation Strategy |
 | :--- | :--- | :--- |
-| **Slot filling without a local LLM:** Pure keyword/regex parsing of natural language can miss nuance and still ask already-answered questions. | Medium-High | **Collaborative pre-extraction in tool parameters:** `refine_prompt` exposes lightweight optional fields (`detected_domain`, `already_specified_facts`, `detected_constraints`) filled automatically by the host LLM at call time, merged with server heuristics and workspace scan results. |
+| **Slot filling without a local LLM:** Pure keyword/regex parsing of natural language can miss nuance, struggle with non-English prompts, or accidentally match generic words. | Medium-High | **Collaborative pre-extraction + curated boundary matching:** `refine_prompt` and slash-prompts instruct the host LLM to always supply `detected_domain` and normalize facts/constraints into concise English (`already_specified_facts`, `detected_constraints`) especially for non-English prompts; server triage combines this with short-keyword-capable boundary matching on curated `option.keywords`, a generic implicit-term blocklist, and promotion of critical/non-creative prompt-resolved slots into `Hard Constraints`. |
 | **Missing workspace path without deprecated MCP `Roots`:** Client hosts that omit `workspace_path` leave the scanner blind to the project. | High | **Deterministic fallback chain:** Resolve `workspace_path` argument -> `HONE_WORKSPACE` env var -> validated `process.cwd()` (rejecting bare OS roots or generic home directories). |
 | **Uneven MCP Elicitation support / Autopilot mode:** Some clients lack form UIs, and autonomous modes (e.g., Copilot Autopilot) or users cancel elicitation requests. | High | Capability checks + `decline`/`unsupported` transition to **Stateless Conversational Fallback** (`needs_clarification` -> chat response -> second call with `answers`), while `cancel` degrades gracefully to recommended defaults (`elicitation_cancelled_defaults`) without spawning a redundant question widget. |
 | **MCP Form-Mode flat JSON Schema limits vs. rich `tradeoff_note` metadata:** Elicitation `requestedSchema` permits only flat primitives and `enum`/`oneOf` without custom schema keys. | Medium | Generate flat schemas via Zod v4 / SEP-1330 `oneOf` (`const` + `title`), encoding concise trade-off notes directly inside each option `title` and field `description`. |
@@ -190,10 +204,12 @@ hone-mcp/
 | **"Thin wrapper" risk:** A server holding only static prompt templates does not justify installation over local instruction files. | High | Ground value in deterministic server logic: automatic workspace scanning, multi-stage slot filtering, structured Domain Packs with explicit trade-offs, interactive Elicitation forms, and `SPEC.md` export. |
 | **Prompt bloat vs. stifling creativity:** Over-prescriptive specs suppress better solutions from the host LLM. | Medium | Strictly separate **Hard Constraints** from **Intentional Freedom Spaces** in synthesized specs, stating goals rather than dictating every implementation detail. |
 | **Friction between speed-focused and control-focused users:** Too many questions repel fast workflows; closed options frustrate power users. | Medium | Three distinct modes (`auto` / `quick` / `deep`) + hybrid forms capped at 2–4 questions in `quick`, preselected defaults, and an always-present `custom_notes` field. |
-| **Workspace scan security and privacy:** Reading sensitive or massive directories could leak secrets or stall the server. | High | Strict **manifest allowlist** (`package.json`, `pyproject.toml`, `Cargo.toml`, `CMakeLists.txt`, `tsconfig.json`, CSS/linter configs, `README.md`), tight size/depth caps (levels 1–2 only), and hard exclusion of `.env*`, key files, and heavy directories (`node_modules`, `.git`, `dist`, `build`). |
-| **Bundled YAML pack resolution under `npx` distribution:** Relative CWD paths break when executed via global or ephemeral `npx` cache. | Medium | Resolve `packs/` relative to `import.meta.url` and include `"packs"` alongside `"dist"` in `server/package.json#files` (implemented in Phase 3). |
-| **Cross-domain requests & keyword tie-break collisions:** Unweighted keyword counts can misroute mixed prompts (e.g., UI + API) or overload `quick` mode with duplicate questions. | Medium | Weighted `intent_keywords` vs. `trigger_keywords` scoring, deduplicated `composeDomainPacks` (`origin_pack` + slot/auto-resolve deduplication), balanced `2+2` `quick` cap (`<= 4`), and `deep` cap (`<= 8`). |
-| **Arbitrary file writes or path traversal during spec export:** Writing specification artifacts to disk risks overwriting secrets or escaping the project root. | High | `export_spec` enforces `scanWorkspace` root validation, `.md`-only extension checks, `.git`/`node_modules`/secret-file blocklists, `path.relative` + `fs.realpath` symlink containment, and explicit `overwrite` control. |
+| **Workspace scan security and privacy:** Reading sensitive or massive directories could leak secrets or stall the server. | High | Strict **manifest allowlist** (`package.json`, `pyproject.toml`, `Cargo.toml`, `CMakeLists.txt`, `tsconfig.json`, CSS/linter configs -- excluding prose files such as `README.md`), tight size/depth caps (levels 1–2 only, max 20 files read), and hard exclusion of `.env*`, key files, and heavy directories (`node_modules`, `.git`, `dist`, `build`). |
+| **Bundled YAML pack resolution under `npx` distribution:** Relative CWD paths break when executed via global or ephemeral `npx` cache. | Medium | Resolve `packs/` relative to `import.meta.url`, sync `README.md` and `LICENSE` during `prepack`, include `"packs"`, `"README.md"`, and `"LICENSE"` alongside `"dist"` in `server/package.json#files`, and load `SERVER_NAME`/`SERVER_VERSION` directly from `package.json`. |
+| **Cross-domain requests & keyword tie-break collisions:** Unweighted keyword counts can misroute mixed prompts (e.g., UI + API), pull vertical packs onto explicit `general-catchall` hints, or overload `quick` mode with duplicate questions. | Medium | Weighted `intent_keywords` vs. `trigger_keywords` scoring, explicit `general-catchall` hint isolation (no automatic secondary vertical composition), deduplicated `composeDomainPacks` (`origin_pack` + slot/auto-resolve deduplication), `primary_pack_id`-anchored balanced `2+2` `quick` cap (`<= 4`), and `deep` cap (`<= 8`). |
+| **Arbitrary file writes or path traversal during spec export/verification:** Writing or reading specification artifacts risks escaping the project root or exposing secrets. | High | Shared `path-safety.ts` enforces `scanWorkspace` root validation, `.md`-only extension checks, `.git`/`node_modules`/secret-file blocklists, `path.relative` + `fs.realpath` parent containment, `fs.lstat` rejection of symbolic-link targets, and explicit `overwrite` control on `export_spec`. |
+| **Git flag injection or secret/lockfile leakage during `verify_against_spec`:** Unsanitized `git_ref` strings could act as git CLI flags, and diffs could leak `.env` secrets or bloat context with lockfiles/binaries. | High | `verify_against_spec` validates `git_ref` against `^(?!-)[a-zA-Z0-9._/~^-]{1,100}$`, executes `git` via `execFile` with a `5s` timeout and no shell interpolation, excludes secrets/lockfiles/binaries from status and diffs, caps diff excerpts at `24 KB`, and degrades cleanly outside Git repos. |
+| **Client config corruption during `hone-mcp init`:** Overwriting existing `.mcp.json` or rule files could destroy other MCP servers or custom agent instructions. | Medium | `hone-mcp init` plans all writes in memory before touching disk, rejects malformed JSON without overwriting, merges strictly under `mcpServers.hone`, supports `--dry-run`, and isolates rules inside `<!-- hone-mcp:start -->` / `<!-- hone-mcp:end -->` markers. |
 | **Domain Pack quality drift over time:** Verbose or textbook-style questions degrade UX. | Medium | Offline Python `/evals` suite running deterministically over real MCP `stdio` JSON-RPC (`node ./server/dist/index.js`, zero external API keys required for baseline metrics) plus optional LLM-judged checks before releases. |
 
 ---
@@ -249,7 +265,7 @@ Each phase produces a verifiable deliverable before moving on. Newly discovered 
 * **Activities:**
   * Finalize npm package build runnable via `npx hone-mcp`, implement non-blocking CLI diagnostic flags (`--version`, `--help`, `--check` to validate Node runtime and bundled/local YAML packs cleanly), and document setup for VS Code, Cursor, and Claude Code.
   * Support project-local custom Domain Packs in `.hone/packs/*.yaml` validated against `DomainPackSchema` (safely extending or overriding the 5 built-in packs per repository without forking `hone-mcp`).
-  * Build `/evals` Python suite (`28` real underspecified single-domain, dual-pack, monorepo, and local custom pack prompts) executing deterministically over real MCP `stdio` JSON-RPC (`node ./server/dist/index.js`) with zero external API keys required for baseline scoring of routing accuracy, `quick <= 4` question budget, workspace auto-resolution, checklist presence, and `export_spec` safety.
+  * Build `/evals` Python suite (`37` real underspecified single-domain, terse, anti-false-positive, non-English, dual-pack, monorepo, and local custom pack prompts) executing deterministically over real MCP `stdio` JSON-RPC (`node ./server/dist/index.js`) with zero external API keys required for baseline scoring of routing accuracy, `min_questions..max_questions` question budget, workspace auto-resolution, checklist presence, and `export_spec` safety.
 * **Exit criteria:** Clean single-command install, validated CLI diagnostics, working `.hone/packs/*.yaml` overrides, and measured quality baseline across the evaluation dataset.
 
 ### 8.1 Consolidated Log of Iterative Enhancements (Phases 1–5)
@@ -257,13 +273,14 @@ Beyond the initial baseline design, the following enhancements have been integra
 * **Phases 1–2 (Applied):** Dual-era (`2025` + `2026-07-28` MRTR) stdio negotiation via `serveStdio`; strict exclusion of URL-only `elicitation: { url: {} }` clients; single-pass `answers`/`skip_questions` anti-loop guard; dual `TextContent` `annotations.audience` + verbatim chat presentation directives; level-1/2 multi-stack detection (`Node/TS`, `React/Next/Vue/Tailwind/shadcn`, `Python/uv/FastAPI/Pytest`, `C/CMake/GTest`, `Rust/Cargo`, `Go`) and unsafe-root/secret privacy guards.
 * **Phase 3 (Applied):** Level-2 monorepo subpackage disambiguation (`focusWorkspaceForDomain`); 20s bounded `WorkspaceContext` TTL caching (`scanner.ts`); graceful Elicitation `cancel` default degradation (`elicitation_cancelled_defaults`); `import.meta.url` pack asset resolution.
 * **Phase 4 (Applied):** Weighted `intent_keywords` vs. `trigger_keywords` scoring (`router.ts`); deduplicated dual-pack composition (`composeDomainPacks` + `secondary_domain`) with balanced `2+2` `quick` question selection and `<= 8` `deep` cap (`triage.ts`); workspace-contained `export_spec` tool (`SPEC.md`) with symlink checks and automatic `- [ ]` review checklist enforcement.
-* **Phase 5 (Applied):** Deterministic stdio JSON-RPC Python `/evals` harness (`0` external API keys needed across 28 cases); CLI diagnostic flags (`--version`, `--help`, `--check`) on `hone-mcp` (`cli.ts`); project-local `.hone/packs/*.yaml` custom Domain Pack loading (`resolveWorkspaceDomainPacks`).
+* **Phase 5 (Applied):** Deterministic stdio JSON-RPC Python `/evals` harness (`0` external API keys needed across 37 cases); CLI diagnostic flags (`--version`, `--help`, `--check`) on `hone-mcp` (`cli.ts`); project-local `.hone/packs/*.yaml` custom Domain Pack loading (`resolveWorkspaceDomainPacks`).
+* **Pre-Release v0.1.0 Hardening (Applied):** `fs.lstat` target symlink rejection in `export_spec`; short explicit keyword matching (`mvp`, `prd`, `adr`, `vue`, `mui`, `tdd`) paired with generic implicit-term filtering and YAML `option.keywords` cleanup across packs; promotion of critical/non-creative prompt-resolved slots to `Hard Constraints` and `Decisions & Accepted Trade-offs`; removal of `README.md` from `scanner.ts` readable manifests; `general-catchall` hint isolation and explicit `primary_pack_id` balancing in `triage.ts`; strengthened non-English host normalization instructions; root MIT `LICENSE` + npm tarball doc syncing + dynamic `package.json` version loading; and `min_questions` + `required_question_ids` enforcement in `evals/run_evals.py`.
+* **v0.1.0 Public Release Features (Applied):** `hone-mcp init` CLI bootstrap (`--client`, `--workspace`, `--with-rules`, `--local`, `--dry-run`) with safe `mcpServers.hone` JSON merging and marker-bounded rule upserts; `verify_against_spec` MCP tool (`path-safety.ts`, `128 KB` spec cap, `24 KB` diff cap, secret/lockfile/binary exclusion, `execFile` Git evidence, `HOST VERIFICATION DIRECTIVE`); and `/verify-spec` slash-prompt closing the Refine -> Build -> Verify loop.
 
 ---
 
 ## 9. Future Backlog (Living Ideas)
 
-Open parking lot for high-leverage enhancements after Phase 5:
+Open parking lot for high-leverage enhancements after v0.1.0:
 * **Visual selectors via MCP Apps:** For `ui-ux-design`, render compact layout density or palette previews inline in chat alongside structured options.
 * **User preference profile:** Persist recurring choices (preferred detail level, coding style, output language) across projects.
-* **Post-review verification (`verify_against_spec`):** Dedicated tool comparing generated code or a git diff against the `SPEC.md` checklist produced upfront.

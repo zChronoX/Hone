@@ -89,8 +89,11 @@ slots:
         tradeoff_note: Zero framework lock-in and tiny footprint; manual DOM state synchronization on complex views.
         keywords:
           - vanilla
-          - html
+          - vanilla js
+          - vanilla ts
+          - plain html
           - web component
+          - framework-agnostic
     default: react-nextjs
     allow_creative_freedom: false
 

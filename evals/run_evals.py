@@ -457,13 +457,25 @@ def evaluate_single_case(
     question_count = 0
 
     workspace_path = str(fixtures[case["fixture"]])
-    args = {
+    args: dict[str, Any] = {
         "prompt": case["prompt"],
         "mode": case["mode"],
         "workspace_path": workspace_path,
     }
+    for optional_key in (
+        "detected_domain",
+        "secondary_domain",
+        "already_specified_facts",
+        "detected_constraints",
+    ):
+        if case.get(optional_key) is not None:
+            args[optional_key] = case[optional_key]
+
+    min_questions = int(case.get("min_questions", 0))
     max_questions = int(case["max_questions"])
     forbidden_ids = set(case.get("forbidden_question_ids", []))
+    required_ids = set(case.get("required_question_ids", []))
+    asked_ids: list[str] = []
     use_elicitation = case["interaction"] == "elicitation"
     client = elicitation_client if use_elicitation else fallback_client
 
@@ -512,6 +524,7 @@ def evaluate_single_case(
                         failures.append(f"Nested object schema found in flat property '{prop_name}'")
 
                 slot_keys = [k for k in props.keys() if k != "custom_notes"]
+                asked_ids = slot_keys
                 question_count = len(slot_keys)
                 if question_count > max_questions:
                     budget_ok = False
@@ -533,6 +546,7 @@ def evaluate_single_case(
                 budget_ok = False
             questions = payload.get("questions", [])
             question_count = len(questions)
+            asked_ids = [str(q.get("id", "")) for q in questions]
 
             if question_count > max_questions:
                 budget_ok = False
@@ -576,10 +590,20 @@ def evaluate_single_case(
             else:
                 spec_text = followup["content"][0]["text"]
         else:
-            if max_questions > 0 and case["mode"] != "auto":
-                # Could only legitimately skip clarification if all slots auto-resolved
-                pass
             spec_text = first_text
+
+    if question_count < min_questions:
+        budget_ok = False
+        failures.append(
+            f"Asked {question_count} questions < min_questions {min_questions}"
+        )
+
+    missing_required = sorted(required_ids.difference(asked_ids))
+    if missing_required:
+        context_ok = False
+        failures.append(
+            f"Expected open question slots were prematurely closed or omitted: {missing_required}"
+        )
 
     r_ok, s_ok, spec_failures = validate_spec_markdown(spec_text, case)
     routing_ok = routing_ok and r_ok
@@ -612,12 +636,12 @@ def run_protocol_and_export_checks(
 
     tools_res = client.request("tools/list", {})
     tool_names = sorted(t["name"] for t in tools_res.get("tools", []))
-    if tool_names != ["export_spec", "ping", "refine_prompt"]:
+    if tool_names != ["export_spec", "ping", "refine_prompt", "verify_against_spec"]:
         failures.append(f"Unexpected registered tools: {tool_names}")
 
     prompts_res = client.request("prompts/list", {})
     prompt_names = sorted(p["name"] for p in prompts_res.get("prompts", []))
-    if prompt_names != ["refine-auto", "refine-deep", "refine-quick"]:
+    if prompt_names != ["refine-auto", "refine-deep", "refine-quick", "verify-spec"]:
         failures.append(f"Unexpected registered prompts: {prompt_names}")
 
     valid_export = client.request(
@@ -656,6 +680,58 @@ def run_protocol_and_export_checks(
     )
     if not traversal_export.get("isError"):
         failures.append("export_spec failed to reject '../escape.md' path traversal")
+
+    valid_verify = client.request(
+        "tools/call",
+        {
+            "name": "verify_against_spec",
+            "arguments": {
+                "workspace_path": str(export_workspace),
+                "spec_path": "docs/SPEC.md",
+                "include_diff_excerpt": True,
+            },
+        },
+    )
+    if valid_verify.get("isError"):
+        failures.append(f"Valid verify_against_spec call failed: {valid_verify}")
+    else:
+        verify_content = valid_verify.get("content", [])
+        if len(verify_content) != 2:
+            failures.append(f"Expected 2 content blocks from verify_against_spec, got {len(verify_content)}")
+        else:
+            audit_text = verify_content[0].get("text", "")
+            directive_text = verify_content[1].get("text", "")
+            if "# Hone Verification Audit Package" not in audit_text:
+                failures.append("verify_against_spec output missing '# Hone Verification Audit Package'")
+            if "HOST VERIFICATION DIRECTIVE" not in directive_text:
+                failures.append("verify_against_spec output missing 'HOST VERIFICATION DIRECTIVE'")
+
+    traversal_verify = client.request(
+        "tools/call",
+        {
+            "name": "verify_against_spec",
+            "arguments": {
+                "workspace_path": str(export_workspace),
+                "spec_path": "../SPEC.md",
+            },
+        },
+    )
+    if not traversal_verify.get("isError"):
+        failures.append("verify_against_spec failed to reject '../SPEC.md' path traversal")
+
+    flag_injection_verify = client.request(
+        "tools/call",
+        {
+            "name": "verify_against_spec",
+            "arguments": {
+                "workspace_path": str(export_workspace),
+                "spec_path": "docs/SPEC.md",
+                "git_ref": "--cached",
+            },
+        },
+    )
+    if not flag_injection_verify.get("isError"):
+        failures.append("verify_against_spec failed to reject '--cached' flag injection in git_ref")
 
     return len(failures) == 0, failures
 
@@ -730,7 +806,7 @@ def print_human_summary(summary: EvalSummary) -> None:
     """Prints an ASCII-only scorecard for terminal inspection."""
     print(f"Hone Offline Stdio Evals: {summary.passed}/{summary.total} cases passed")
     print(f"  Routing Accuracy:      {summary.routing_accuracy:.2f}%")
-    print(f"  Question Budget (<=4): {summary.question_budget_rate:.2f}%")
+    print(f"  Question Budget:       {summary.question_budget_rate:.2f}%")
     print(f"  Context Respect:       {summary.context_respect_rate:.2f}%")
     print(f"  Spec Completeness:     {summary.spec_completeness_rate:.2f}%")
     print(f"  Average Latency:       {summary.avg_latency_ms:.2f} ms")

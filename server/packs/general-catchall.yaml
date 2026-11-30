@@ -43,27 +43,29 @@ slots:
         label: Actionable Execution Plan / Spec
         tradeoff_note: Structured steps, ownership boundaries, and measurable exit criteria ready for execution.
         keywords:
-          - plan
-          - workflow
-          - spec
+          - execution plan
+          - actionable spec
+          - implementation roadmap
           - roadmap
       - value: decision-memo
         label: Trade-off & Comparison Memo (ADR)
         tradeoff_note: Evaluates options against explicit criteria before committing to implementation.
         keywords:
-          - comparison
-          - tradeoffs
           - adr
-          - research
-          - evaluation
+          - decision memo
+          - trade-off memo
+          - comparison memo
+          - options comparison
       - value: runbook-or-guide
         label: Operational Runbook / Documentation
         tradeoff_note: Step-by-step reproducible instructions, prerequisites, and rollback/recovery notes.
         keywords:
           - runbook
-          - documentation
-          - guide
-          - onboarding
+          - onboarding runbook
+          - onboarding guide
+          - operational guide
+          - playbook
+          - sop
   - id: rigor_and_scope
     label: Scope & Rigor Target
     priority: critical
@@ -76,23 +78,24 @@ slots:
         label: Complete & Verifiable
         tradeoff_note: Covers constraints, edge cases, and objective verification criteria; requires more detail.
         keywords:
-          - complete
-          - thorough
-          - verify
+          - complete and verifiable
+          - exhaustive
+          - comprehensive spec
       - value: concise-mvp
         label: Concise High-Leverage Draft
         tradeoff_note: Prioritizes clarity and speed on core goals while deferring exhaustive edge matrices.
         keywords:
           - mvp
-          - concise
-          - fast
+          - concise draft
+          - quick draft
+          - high-leverage draft
       - value: exploratory-options
         label: Exploratory / Divergent Options
         tradeoff_note: Surfaces multiple creative directions and explicit unknowns rather than locking early.
         keywords:
           - brainstorm
-          - explore
-          - ideas
+          - exploratory
+          - divergent options
   - id: constraint_posture
     label: Constraints & Assumptions
     priority: high
@@ -105,16 +108,17 @@ slots:
         label: Align With Existing Workspace & Conventions
         tradeoff_note: Minimizes friction by reusing existing project tooling and terminology where present.
         keywords:
-          - existing
-          - workspace
-          - conventions
+          - existing conventions
+          - existing workflow
+          - align with workspace
+          - current tooling
       - value: clean-slate-optimal
         label: Clean-Slate Optimal Recommendation
         tradeoff_note: Optimizes for ideal long-term ergonomics even if it proposes new tooling or structure.
         keywords:
-          - clean
-          - optimal
-          - new
+          - clean-slate
+          - greenfield
+          - from scratch
   - id: acceptance_verification
     label: Acceptance Criteria Style
     priority: high
@@ -127,16 +131,18 @@ slots:
         label: Verifiable Completion Checklist
         tradeoff_note: Concrete pass/fail conditions that eliminate ambiguity at handoff.
         keywords:
-          - checklist
-          - criteria
-          - verify
+          - completion checklist
+          - verification checklist
+          - acceptance checklist
+          - pass/fail checklist
       - value: runnable-artifact
         label: Runnable Artifact or Script Validation
         tradeoff_note: Requires executing or dry-running the output artifact to prove correctness.
         keywords:
-          - script
-          - automation
           - dry-run
+          - runnable script
+          - runnable artifact
+          - executable validation
   - id: audience_and_detail
     label: Target Audience & Detail
     priority: optional
@@ -149,16 +155,17 @@ slots:
         label: Technical Implementation Peers
         tradeoff_note: Direct, concrete terminology with minimal introductory prose.
         keywords:
-          - engineering
-          - technical
-          - developers
+          - engineering peers
+          - for developers
+          - for engineers
       - value: mixed-stakeholders
         label: Mixed Technical & Product Stakeholders
         tradeoff_note: Balances executive summary and trade-offs with technical precision.
         keywords:
-          - stakeholders
-          - product
-          - team
+          - mixed stakeholders
+          - executive summary
+          - cross-functional stakeholders
+          - non-technical stakeholders
 output_sections:
   objective_framing: Frame the request with a clear goal, explicit target format, unambiguous constraints, and objective completion criteria.
   hard_constraint_rules:

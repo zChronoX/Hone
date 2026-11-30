@@ -1,5 +1,5 @@
 import type { DomainPack } from "../schemas/domain-pack.js";
-import type { OperatingMode } from "../schemas/tool-inputs.js";
+import type { ClarificationOption, OperatingMode, TriageSlot } from "../schemas/tool-inputs.js";
 import type { WorkspaceAutoResolveKey, WorkspaceContext } from "../schemas/workspace.js";
 import type { ResolutionSource, ResolvedSlotDecision } from "./elicitation.js";
 import type { RouteMatchReason } from "./router.js";
@@ -11,6 +11,21 @@ const LOCKED_STACK_KEYS = new Set<WorkspaceAutoResolveKey>([
   "frontend_framework",
   "ui_styling",
 ]);
+
+function findMatchedOption(
+  slot: TriageSlot | undefined,
+  resolvedValue: string,
+): ClarificationOption | undefined {
+  if (slot === undefined) {
+    return undefined;
+  }
+  return slot.options.find(
+    (opt) =>
+      resolvedValue === `${opt.label} (${opt.value})` ||
+      opt.value === resolvedValue ||
+      opt.label.toLowerCase() === resolvedValue.toLowerCase(),
+  );
+}
 
 export interface SynthesizeSpecParams {
   readonly prompt: string;
@@ -49,7 +64,9 @@ export function synthesizeSpecification(params: SynthesizeSpecParams): string {
     custom_notes,
   } = params;
 
-  const slotLookup = new Map(pack.slots.map((slot) => [slot.id, slot]));
+  const slotLookup = new Map<string, TriageSlot>(
+    [...(secondary_pack?.slots ?? []), ...pack.slots].map((slot) => [slot.id, slot]),
+  );
   const workspaceLabel = workspace.resolved_path ?? "unavailable";
   const domainSummary =
     secondary_pack !== undefined && secondary_pack !== null && secondary_pack.id !== pack.id
@@ -109,6 +126,12 @@ export function synthesizeSpecification(params: SynthesizeSpecParams): string {
       LOCKED_STACK_KEYS.has(slot.auto_resolve_from)
     ) {
       constraintLines.push(`- **${item.label} (Locked from Context):** ${item.resolved_value}`);
+    } else if (
+      item.stage === "prompt" &&
+      slot !== undefined &&
+      (slot.priority === "critical" || !slot.allow_creative_freedom)
+    ) {
+      constraintLines.push(`- **${item.label} (Locked from Prompt):** ${item.resolved_value}`);
     }
   }
 
@@ -129,10 +152,27 @@ export function synthesizeSpecification(params: SynthesizeSpecParams): string {
     constraintLines.push(`- ${rule}`);
   }
 
-  const decisionLines: string[] = decisions.map(
-    (decision) =>
+  const decisionIds = new Set(decisions.map((decision) => decision.id));
+  const decisionLines: string[] = [];
+
+  for (const item of auto_resolved) {
+    if (item.stage !== "prompt" || decisionIds.has(item.id)) {
+      continue;
+    }
+    const slot = slotLookup.get(item.id);
+    const matchedOption = findMatchedOption(slot, item.resolved_value);
+    if (matchedOption !== undefined) {
+      decisionLines.push(
+        `- **${item.label}:** ${matchedOption.label} (\`${matchedOption.value}\`, source: \`prompt\`) -- *Trade-off:* ${matchedOption.tradeoff_note}`,
+      );
+    }
+  }
+
+  for (const decision of decisions) {
+    decisionLines.push(
       `- **${decision.label}:** ${decision.selected_label} (\`${decision.selected_value}\`, source: \`${decision.source}\`) -- *Trade-off:* ${decision.tradeoff_note}`,
-  );
+    );
+  }
 
   for (const deferred of defaulted_slots) {
     if (!deferred.delegated_to_freedom) {

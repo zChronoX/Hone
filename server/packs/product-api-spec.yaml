@@ -67,10 +67,11 @@ slots:
         tradeoff_note: Standard caching, HTTP status semantics, and OpenAPI compatibility; less flexible for arbitrary nested queries.
         keywords:
           - rest
-          - http
+          - restful
           - openapi
           - swagger
-          - endpoint
+          - http api
+          - rest endpoint
       - value: rpc-or-graphql
         label: Typed RPC / GraphQL Contract
         tradeoff_note: Strong client-server codegen or flexible query shaping; requires explicit N+1 and depth governance.
@@ -84,18 +85,19 @@ slots:
         tradeoff_note: Decouples producers and consumers cleanly; demands signature verification, retries, and idempotency keys.
         keywords:
           - webhook
-          - event
+          - signed webhook
+          - event-driven
+          - async event
           - pubsub
-          - async
           - kafka
       - value: product-requirements-spec
         label: Product Requirements (PRD)
         tradeoff_note: Aligns user workflows, roles, and acceptance criteria before picking transport details.
         keywords:
           - prd
-          - requirements
+          - product requirements
           - user story
-          - acceptance criteria
+          - user stories
   - id: auth_and_tenancy
     label: Auth & Tenancy Boundary
     priority: critical
@@ -110,23 +112,27 @@ slots:
         keywords:
           - rbac
           - oauth
+          - oauth2
           - jwt
           - multi-tenant
-          - tenant
+          - bearer token
       - value: signed-service-auth
         label: Service-to-Service / Signed Webhook
         tradeoff_note: Fits backend integrations using HMAC signatures or API keys; requires key rotation and replay protection.
         keywords:
           - hmac
-          - signature
           - api key
-          - service
+          - service-to-service
+          - signed webhook
+          - webhook signature
+          - mtls
       - value: public-read-auth-write
         label: Public Read / Authenticated Write
         tradeoff_note: Frictionless public consumption with strict rate limits and authenticated mutations.
         keywords:
-          - public
-          - read-only
+          - public read
+          - unauthenticated read
+          - anonymous read
   - id: compatibility_versioning
     label: Versioning & Compatibility
     priority: high
@@ -140,22 +146,23 @@ slots:
         tradeoff_note: Prevents breaking existing consumers; requires deprecation timelines for field removals.
         keywords:
           - versioning
-          - v1
-          - backward
+          - additive versioning
+          - backward-compatible
+          - backward compatibility
           - deprecation
       - value: strict-schema-lockstep
         label: Lockstep Internal Schema Evolution
         tradeoff_note: Enables faster iteration for first-party monorepo clients deployed alongside the server.
         keywords:
-          - monorepo
-          - internal
           - lockstep
+          - schema lockstep
+          - internal lockstep
       - value: greenfield-contract
         label: Greenfield Contract (No Legacy Callers)
         tradeoff_note: Maximizes clean naming and structure without legacy compatibility shims.
         keywords:
           - greenfield
-          - new
+          - no legacy callers
   - id: error_and_validation_model
     label: Validation & Error Contract
     priority: high
@@ -168,16 +175,17 @@ slots:
         label: Structured Error Envelope + Cursor Pagination
         tradeoff_note: Predictable machine-readable error codes (`code`, `message`, `details`) and stable pagination under concurrent writes.
         keywords:
-          - error
-          - pagination
-          - validation
-          - status code
+          - problem details
+          - rfc 7807
+          - rfc 9457
+          - cursor pagination
+          - error envelope
       - value: lightweight-json-errors
         label: Minimal JSON Error Contract
         tradeoff_note: Faster to wire for small internal endpoints; less expressive for field-level form validation.
         keywords:
-          - minimal
-          - internal
+          - minimal json errors
+          - lightweight json errors
   - id: reliability_slas
     label: Reliability & Rate Governance
     priority: optional
@@ -191,15 +199,16 @@ slots:
         tradeoff_note: Prevents duplicate writes on network retries and protects upstream stability; adds key-store bookkeeping.
         keywords:
           - idempotency
+          - idempotency key
+          - idempotency keys
           - rate limit
-          - retry
-          - quota
+          - rate limiting
       - value: best-effort-standard
         label: Standard Request Timeouts Only
         tradeoff_note: Simpler implementation when writes are naturally idempotent or low-volume.
         keywords:
-          - timeout
-          - simple
+          - best-effort
+          - request timeouts only
   - id: target_implementation_stack
     label: Implementation Runtime
     priority: high
@@ -221,8 +230,8 @@ slots:
         label: Native Language Types Only
         tradeoff_note: Zero external spec boilerplate; harder to share across polyglot consumers.
         keywords:
-          - native
-          - types
+          - language-native types
+          - native types only
 output_sections:
   objective_framing: Frame the specification as an unambiguous contract covering actors, resource schemas, auth boundaries, error semantics, and measurable acceptance criteria.
   hard_constraint_rules:

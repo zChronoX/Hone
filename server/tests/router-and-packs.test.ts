@@ -233,4 +233,63 @@ describe("Domain Pack Loader, Router, Monorepo Disambiguation, and Spec Synthesi
     expect(spec).toContain("Key Edge Cases to Address:");
     expect(spec).toContain("All user `custom_notes` overrides are satisfied");
   });
+
+  it("promotes critical and non-creative prompt-resolved slots into Hard Constraints and Decisions without duplicates", async () => {
+    const dir = await makeTempDir("hone-synth-prompt-promote-");
+    const workspace = await scanWorkspace(dir);
+    const packs = getBundledDomainPacks();
+    const codingPack = packs.get("coding-architecture");
+    if (codingPack === undefined) {
+      throw new Error("Expected coding-architecture pack.");
+    }
+
+    const prompt = "Build a TypeScript MVP CLI service with durable postgres storage";
+    const triage = runTriageEngine({
+      slots: codingPack.slots,
+      mode: "quick",
+      prompt,
+      detected_domain: codingPack.id,
+      workspace,
+    });
+
+    const spec = synthesizeSpecification({
+      prompt,
+      mode: "quick",
+      resolution_source: "auto_mode",
+      pack: codingPack,
+      matched_by: "keyword_routing",
+      workspace,
+      already_specified_facts: undefined,
+      detected_constraints: undefined,
+      auto_resolved: triage.auto_resolved,
+      decisions: [],
+      defaulted_slots: triage.defaulted_slots,
+      custom_notes: null,
+    });
+
+    const hardConstraintsSection =
+      spec.split("## 2. Hard Constraints")[1]?.split("## 3. Decisions & Accepted Trade-offs")[0] ??
+      "";
+    const decisionsSection =
+      spec.split("## 3. Decisions & Accepted Trade-offs")[1]?.split("## 4. Intentional Freedom Spaces")[0] ??
+      "";
+
+    // `target_stack` uses LOCKED_STACK_KEYS -> Locked from Context only once
+    expect(hardConstraintsSection).toContain("**Target Language & Stack (Locked from Context):** TypeScript");
+    expect(hardConstraintsSection).not.toContain("**Target Language & Stack (Locked from Prompt):**");
+
+    // `delivery_scope` is critical & allow_creative_freedom=false -> promoted to Hard Constraints & Decisions
+    expect(hardConstraintsSection).toContain(
+      "**Delivery Scope (Locked from Prompt):** Focused MVP (mvp-focused)",
+    );
+    expect(decisionsSection).toContain(
+      "**Delivery Scope:** Focused MVP (`mvp-focused`, source: `prompt`)",
+    );
+
+    // `state_and_persistence` is high + allow_creative_freedom=true -> NOT promoted to Hard Constraints
+    expect(hardConstraintsSection).not.toContain("**State & Persistence Boundary (Locked from Prompt):**");
+    expect(decisionsSection).toContain(
+      "**State & Persistence Boundary:** Durable Persistence / Queue (`durable-storage`, source: `prompt`)",
+    );
+  });
 });

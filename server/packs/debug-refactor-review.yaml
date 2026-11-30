@@ -66,16 +66,18 @@ slots:
         tradeoff_note: Isolates and fixes the underlying defect with a regression test; avoids unrelated edits.
         keywords:
           - bug
+          - bugfix
           - fix
           - crash
-          - error
           - failing
           - regression
+          - root cause
       - value: behavior-preserving-refactor
         label: Behavior-Preserving Refactor
         tradeoff_note: Improves internal structure and clarity while strictly preserving external contracts.
         keywords:
           - refactor
+          - refactoring
           - cleanup
           - decouple
           - simplify
@@ -84,10 +86,10 @@ slots:
         label: Structured Code Review
         tradeoff_note: Produces prioritized findings (correctness, security, maintainability) without mutating files.
         keywords:
-          - review
-          - audit
-          - PR review
+          - code review
+          - pr review
           - security review
+          - audit
   - id: reproduction_scope
     label: Evidence & Reproduction
     priority: critical
@@ -102,24 +104,23 @@ slots:
         keywords:
           - reproduce
           - repro
-          - deterministic
-          - unit test
+          - minimal repro
+          - reproducible
+          - failing test
       - value: log-and-trace
         label: Stack Trace & State Inspection
         tradeoff_note: Traces data flow from logs or error symptoms across call boundaries before patching.
         keywords:
           - stack trace
-          - log
-          - trace
-          - exception
+          - call trace
+          - log inspection
+          - trace logs
       - value: static-analysis-pass
         label: Static Code & Contract Inspection
         tradeoff_note: Audits invariants, types, and edge cases directly when runtime failure data is unavailable.
         keywords:
-          - static
-          - audit
-          - lint
-          - invariant
+          - static analysis
+          - contract inspection
   - id: blast_radius
     label: Change Blast Radius
     priority: high
@@ -132,24 +133,24 @@ slots:
         label: Minimal Targeted Diff
         tradeoff_note: Lowest regression risk and fastest review; touches only the directly implicated module.
         keywords:
-          - minimal
-          - patch
+          - minimal diff
+          - targeted patch
           - hotfix
-          - targeted
+          - surgical fix
       - value: module-boundary
         label: Module-Boundary Cleanup
         tradeoff_note: Extracts shared helpers or cleans callers within the affected subsystem without cross-repo churn.
         keywords:
-          - module
-          - helper
-          - subsystem
+          - module-boundary
+          - subsystem cleanup
+          - extract shared helpers
       - value: architectural-rework
         label: Architectural Rework Permitted
         tradeoff_note: Fixes systemic root causes across layers; higher upfront diff and coordination cost.
         keywords:
-          - architectural
-          - systemic
-          - redesign
+          - architectural rework
+          - cross-cutting redesign
+          - systemic rework
   - id: regression_verification
     label: Regression Verification
     priority: high
@@ -163,24 +164,25 @@ slots:
         label: Failing-First Regression Test
         tradeoff_note: Proves the defect existed and stays fixed permanently in CI.
         keywords:
-          - regression
           - tdd
-          - test
+          - failing-first
+          - regression test
+          - red-green
       - value: existing-suite-and-checks
         label: Existing Suite + Static Checks
         tradeoff_note: Relies on existing test suite, typecheck, and linter; faster when reproduction is environmental.
         keywords:
-          - typecheck
-          - lint
-          - suite
+          - existing suite
+          - existing tests
+          - static checks only
       - value: benchmark-or-profile
         label: Before/After Profile or Benchmark
         tradeoff_note: Quantifies latency, memory, or allocation gains; best for performance defects and leaks.
         keywords:
-          - latency
-          - memory leak
-          - bottleneck
           - benchmark
+          - profiling
+          - flamegraph
+          - before/after profile
   - id: compatibility_invariant
     label: Compatibility Invariants
     priority: high
@@ -193,24 +195,25 @@ slots:
         label: Preserve Public APIs & Schemas
         tradeoff_note: Zero breaking changes for callers or stored state; internal refactoring only.
         keywords:
-          - backward
-          - contract
-          - public api
-          - preserve
+          - backward-compatible
+          - backward compatibility
+          - preserve public api
+          - preserve public contracts
       - value: allow-internal-contract-cleanup
         label: Allow Internal Interface Cleanup
         tradeoff_note: Permits updating internal types and call sites inside the repository atomically.
         keywords:
-          - internal
-          - interface
-          - signature
+          - internal contract cleanup
+          - internal interface cleanup
+          - update internal callers
       - value: breaking-fix-with-migration
         label: Breaking Fix With Migration Notes
         tradeoff_note: Fixes flawed public semantics cleanly; requires explicit migration guidance.
         keywords:
-          - breaking
-          - migration
-          - deprecate
+          - breaking change
+          - breaking fix
+          - migration guide
+          - deprecation notice
 output_sections:
   objective_framing: Frame the task around verifiable root-cause diagnosis, explicit invariants, and bounded change scope before editing implementation code.
   hard_constraint_rules:

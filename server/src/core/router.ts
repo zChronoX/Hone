@@ -616,7 +616,9 @@ export function routeDomainPack(params: RouteDomainPackParams): DomainRouteResul
 
       const primaryScored = scorePack(hintedPrimary, corpus, params.workspace);
       const autoRunnerUp =
-        explicitSecondary === null && params.secondary_domain === undefined
+        explicitSecondary === null &&
+        params.secondary_domain === undefined &&
+        hintedPrimary.id !== "general-catchall"
           ? verticalScored.find(
               (candidate) =>
                 candidate.pack.id !== hintedPrimary.id &&

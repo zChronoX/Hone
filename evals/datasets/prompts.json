@@ -8,6 +8,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "coding-architecture",
     "expect_dual_pack": false,
+    "min_questions": 0,
     "max_questions": 0,
     "forbidden_question_ids": [],
     "expected_spec_substrings": ["`coding-architecture`", "## 1. Objective & Detected Context", "- [ ]"]
@@ -21,6 +22,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "coding-architecture",
     "expect_dual_pack": false,
+    "min_questions": 3,
     "max_questions": 4,
     "forbidden_question_ids": [],
     "expected_spec_substrings": ["`coding-architecture`", "## 2. Hard Constraints", "- [ ]"]
@@ -34,6 +36,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "coding-architecture",
     "expect_dual_pack": false,
+    "min_questions": 2,
     "max_questions": 4,
     "forbidden_question_ids": ["target_stack", "test_toolchain"],
     "expected_spec_substrings": ["Python", "Pytest", "`coding-architecture`"]
@@ -47,6 +50,7 @@
     "interaction": "elicitation",
     "expected_primary_domain": "coding-architecture",
     "expect_dual_pack": false,
+    "min_questions": 3,
     "max_questions": 4,
     "forbidden_question_ids": ["target_stack", "test_toolchain"],
     "expected_spec_substrings": ["`elicitation_accepted`", "TypeScript", "`coding-architecture`"]
@@ -60,6 +64,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "coding-architecture",
     "expect_dual_pack": false,
+    "min_questions": 4,
     "max_questions": 8,
     "forbidden_question_ids": ["target_stack", "test_toolchain"],
     "expected_spec_substrings": ["## 4. Intentional Freedom Spaces", "## 5. Edge Cases, Acceptance Criteria & Review Checklist"]
@@ -73,6 +78,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "ui-ux-design",
     "expect_dual_pack": false,
+    "min_questions": 0,
     "max_questions": 0,
     "forbidden_question_ids": [],
     "expected_spec_substrings": ["`ui-ux-design`", "## 1. Objective & Detected Context", "- [ ]"]
@@ -86,6 +92,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "ui-ux-design",
     "expect_dual_pack": false,
+    "min_questions": 2,
     "max_questions": 4,
     "forbidden_question_ids": ["frontend_framework", "ui_styling_system"],
     "expected_spec_substrings": ["React", "Tailwind CSS", "`ui-ux-design`"]
@@ -99,6 +106,7 @@
     "interaction": "elicitation",
     "expected_primary_domain": "ui-ux-design",
     "expect_dual_pack": false,
+    "min_questions": 4,
     "max_questions": 4,
     "forbidden_question_ids": [],
     "expected_spec_substrings": ["`elicitation_accepted`", "`ui-ux-design`", "- [ ]"]
@@ -112,6 +120,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "ui-ux-design",
     "expect_dual_pack": false,
+    "min_questions": 3,
     "max_questions": 8,
     "forbidden_question_ids": ["frontend_framework", "ui_styling_system"],
     "expected_spec_substrings": ["`ui-ux-design`", "React", "Tailwind CSS"]
@@ -125,6 +134,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "ui-ux-design",
     "expect_dual_pack": false,
+    "min_questions": 0,
     "max_questions": 0,
     "forbidden_question_ids": ["frontend_framework", "ui_styling_system"],
     "expected_spec_substrings": ["`ui-ux-design`", "## 3. Decisions & Accepted Trade-offs"]
@@ -138,6 +148,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "debug-refactor-review",
     "expect_dual_pack": false,
+    "min_questions": 2,
     "max_questions": 4,
     "forbidden_question_ids": [],
     "expected_spec_substrings": ["`debug-refactor-review`", "- [ ]"]
@@ -151,6 +162,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "debug-refactor-review",
     "expect_dual_pack": false,
+    "min_questions": 0,
     "max_questions": 0,
     "forbidden_question_ids": ["regression_verification"],
     "expected_spec_substrings": ["`debug-refactor-review`", "Pytest"]
@@ -164,6 +176,7 @@
     "interaction": "elicitation",
     "expected_primary_domain": "debug-refactor-review",
     "expect_dual_pack": false,
+    "min_questions": 2,
     "max_questions": 4,
     "forbidden_question_ids": ["regression_verification"],
     "expected_spec_substrings": ["`elicitation_accepted`", "`debug-refactor-review`", "Vitest"]
@@ -177,6 +190,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "debug-refactor-review",
     "expect_dual_pack": false,
+    "min_questions": 3,
     "max_questions": 8,
     "forbidden_question_ids": [],
     "expected_spec_substrings": ["`debug-refactor-review`", "Compatibility Invariants"]
@@ -190,6 +204,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "debug-refactor-review",
     "expect_dual_pack": false,
+    "min_questions": 0,
     "max_questions": 0,
     "forbidden_question_ids": ["regression_verification"],
     "expected_spec_substrings": ["`debug-refactor-review`", "## 5. Edge Cases, Acceptance Criteria & Review Checklist"]
@@ -203,6 +218,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "product-api-spec",
     "expect_dual_pack": false,
+    "min_questions": 1,
     "max_questions": 4,
     "forbidden_question_ids": [],
     "expected_spec_substrings": ["`product-api-spec`", "- [ ]"]
@@ -216,6 +232,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "product-api-spec",
     "expect_dual_pack": false,
+    "min_questions": 0,
     "max_questions": 0,
     "forbidden_question_ids": [],
     "expected_spec_substrings": ["`product-api-spec`", "## 2. Hard Constraints"]
@@ -229,6 +246,7 @@
     "interaction": "elicitation",
     "expected_primary_domain": "product-api-spec",
     "expect_dual_pack": false,
+    "min_questions": 2,
     "max_questions": 4,
     "forbidden_question_ids": [],
     "expected_spec_substrings": ["`elicitation_accepted`", "`product-api-spec`"]
@@ -242,6 +260,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "product-api-spec",
     "expect_dual_pack": false,
+    "min_questions": 3,
     "max_questions": 8,
     "forbidden_question_ids": ["target_implementation_stack"],
     "expected_spec_substrings": ["`product-api-spec`", "Python"]
@@ -255,6 +274,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "product-api-spec",
     "expect_dual_pack": false,
+    "min_questions": 0,
     "max_questions": 0,
     "forbidden_question_ids": [],
     "expected_spec_substrings": ["`product-api-spec`", "- [ ]"]
@@ -268,6 +288,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "general-catchall",
     "expect_dual_pack": false,
+    "min_questions": 0,
     "max_questions": 0,
     "forbidden_question_ids": [],
     "expected_spec_substrings": ["`general-catchall`", "## 1. Objective & Detected Context", "- [ ]"]
@@ -281,6 +302,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "general-catchall",
     "expect_dual_pack": false,
+    "min_questions": 2,
     "max_questions": 4,
     "forbidden_question_ids": [],
     "expected_spec_substrings": ["`general-catchall`", "## 3. Decisions & Accepted Trade-offs"]
@@ -294,6 +316,7 @@
     "interaction": "elicitation",
     "expected_primary_domain": "general-catchall",
     "expect_dual_pack": false,
+    "min_questions": 2,
     "max_questions": 4,
     "forbidden_question_ids": [],
     "expected_spec_substrings": ["`elicitation_accepted`", "`general-catchall`"]
@@ -307,6 +330,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "general-catchall",
     "expect_dual_pack": false,
+    "min_questions": 2,
     "max_questions": 8,
     "forbidden_question_ids": [],
     "expected_spec_substrings": ["`general-catchall`", "- [ ]"]
@@ -320,6 +344,7 @@
     "interaction": "fallback",
     "expected_domains": ["ui-ux-design", "product-api-spec"],
     "expect_dual_pack": true,
+    "min_questions": 4,
     "max_questions": 4,
     "forbidden_question_ids": [],
     "expected_spec_substrings": ["`ui-ux-design`", "`product-api-spec`", "- [ ]"]
@@ -333,6 +358,7 @@
     "interaction": "elicitation",
     "expected_domains": ["coding-architecture", "debug-refactor-review"],
     "expect_dual_pack": true,
+    "min_questions": 4,
     "max_questions": 4,
     "forbidden_question_ids": [],
     "expected_spec_substrings": ["`coding-architecture`", "`debug-refactor-review`", "`elicitation_accepted`"]
@@ -346,6 +372,7 @@
     "interaction": "fallback",
     "expected_primary_domain": "ui-ux-design",
     "expect_dual_pack": false,
+    "min_questions": 2,
     "max_questions": 4,
     "forbidden_question_ids": ["frontend_framework", "ui_styling_system"],
     "expected_spec_substrings": ["`frontend`", "React", "Tailwind CSS", "`ui-ux-design`"]
@@ -359,8 +386,155 @@
     "interaction": "fallback",
     "expected_primary_domain": "devops-platform",
     "expect_dual_pack": false,
+    "min_questions": 2,
     "max_questions": 4,
     "forbidden_question_ids": [],
     "expected_spec_substrings": ["`devops-platform`", "Rollout Strategy", "- [ ]"]
+  },
+  {
+    "id": "terse-01-build-dashboard",
+    "category": "terse-underspecified",
+    "prompt": "Build a dashboard",
+    "mode": "quick",
+    "fixture": "empty",
+    "interaction": "fallback",
+    "expected_primary_domain": "ui-ux-design",
+    "expect_dual_pack": false,
+    "min_questions": 4,
+    "max_questions": 4,
+    "forbidden_question_ids": [],
+    "required_question_ids": ["frontend_framework", "ui_styling_system"],
+    "expected_spec_substrings": ["`ui-ux-design`", "## 2. Hard Constraints", "- [ ]"]
+  },
+  {
+    "id": "terse-02-fix-login-bug",
+    "category": "terse-underspecified",
+    "prompt": "Fix login bug",
+    "mode": "quick",
+    "fixture": "empty",
+    "interaction": "fallback",
+    "expected_primary_domain": "debug-refactor-review",
+    "expect_dual_pack": false,
+    "min_questions": 3,
+    "max_questions": 4,
+    "forbidden_question_ids": [],
+    "required_question_ids": ["reproduction_scope", "blast_radius", "regression_verification"],
+    "expected_spec_substrings": ["`debug-refactor-review`", "- [ ]"]
+  },
+  {
+    "id": "terse-03-make-an-api",
+    "category": "terse-underspecified",
+    "prompt": "Make an API",
+    "mode": "quick",
+    "fixture": "empty",
+    "interaction": "fallback",
+    "expected_primary_domain": "product-api-spec",
+    "expect_dual_pack": false,
+    "min_questions": 4,
+    "max_questions": 4,
+    "forbidden_question_ids": [],
+    "required_question_ids": ["interface_paradigm", "auth_and_tenancy"],
+    "expected_spec_substrings": ["`product-api-spec`", "- [ ]"]
+  },
+  {
+    "id": "terse-04-build-cli-tool",
+    "category": "terse-underspecified",
+    "prompt": "Build a CLI tool",
+    "mode": "quick",
+    "fixture": "empty",
+    "interaction": "elicitation",
+    "expected_primary_domain": "coding-architecture",
+    "expect_dual_pack": false,
+    "min_questions": 4,
+    "max_questions": 4,
+    "forbidden_question_ids": [],
+    "required_question_ids": ["target_stack", "delivery_scope"],
+    "expected_spec_substrings": ["`elicitation_accepted`", "`coding-architecture`", "- [ ]"]
+  },
+  {
+    "id": "guard-01-billing-service-api",
+    "category": "anti-false-positive",
+    "prompt": "Define an API contract for our billing service",
+    "mode": "quick",
+    "fixture": "empty",
+    "interaction": "fallback",
+    "expected_primary_domain": "product-api-spec",
+    "expect_dual_pack": false,
+    "min_questions": 4,
+    "max_questions": 4,
+    "forbidden_question_ids": [],
+    "required_question_ids": [
+      "interface_paradigm",
+      "auth_and_tenancy",
+      "compatibility_versioning",
+      "error_and_validation_model"
+    ],
+    "expected_spec_substrings": ["`product-api-spec`", "- [ ]"]
+  },
+  {
+    "id": "guard-02-legacy-parser-module",
+    "category": "anti-false-positive",
+    "prompt": "Refactor the legacy parser module",
+    "mode": "quick",
+    "fixture": "empty",
+    "interaction": "fallback",
+    "expected_primary_domain": "debug-refactor-review",
+    "expect_dual_pack": false,
+    "min_questions": 3,
+    "max_questions": 4,
+    "forbidden_question_ids": [],
+    "required_question_ids": ["reproduction_scope", "blast_radius", "regression_verification"],
+    "expected_spec_substrings": ["`debug-refactor-review`", "- [ ]"]
+  },
+  {
+    "id": "guard-03-clean-onboarding-guide",
+    "category": "anti-false-positive",
+    "prompt": "Write a clean onboarding guide",
+    "mode": "quick",
+    "fixture": "empty",
+    "interaction": "fallback",
+    "expected_primary_domain": "general-catchall",
+    "expect_dual_pack": false,
+    "min_questions": 3,
+    "max_questions": 4,
+    "forbidden_question_ids": [],
+    "required_question_ids": ["rigor_and_scope", "constraint_posture", "acceptance_verification"],
+    "expected_spec_substrings": ["`general-catchall`", "- [ ]"]
+  },
+  {
+    "id": "i18n-01-italian-host-hinted",
+    "category": "non-english",
+    "prompt": "Progetta una schermata per la gestione degli abbonamenti con filtri per stato",
+    "mode": "quick",
+    "fixture": "react_tailwind_ts",
+    "interaction": "fallback",
+    "detected_domain": "ui-ux-design",
+    "already_specified_facts": ["Subscription management view with status filters"],
+    "expected_primary_domain": "ui-ux-design",
+    "expect_dual_pack": false,
+    "min_questions": 2,
+    "max_questions": 4,
+    "forbidden_question_ids": ["frontend_framework", "ui_styling_system"],
+    "expected_spec_substrings": ["`ui-ux-design`", "routed via `host_hint`", "React", "Tailwind CSS"]
+  },
+  {
+    "id": "i18n-02-italian-unhinted-fallback",
+    "category": "non-english",
+    "prompt": "Prepara una procedura operativa per la rotazione periodica dei turni di reperibilita",
+    "mode": "quick",
+    "fixture": "empty",
+    "interaction": "fallback",
+    "expected_primary_domain": "general-catchall",
+    "expect_dual_pack": false,
+    "min_questions": 4,
+    "max_questions": 4,
+    "forbidden_question_ids": [],
+    "required_question_ids": [
+      "deliverable_format",
+      "rigor_and_scope",
+      "constraint_posture",
+      "acceptance_verification"
+    ],
+    "expected_spec_substrings": ["`general-catchall`", "routed via `fallback`", "- [ ]"]
   }
 ]

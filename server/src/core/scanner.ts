@@ -76,7 +76,6 @@ const READABLE_MANIFEST_ALLOWLIST = new Map<string, string>([
   ["makefile", "Makefile"],
   ["meson.build", "meson.build"],
   ["go.mod", "go.mod"],
-  ["readme.md", "README.md"],
 ]);
 
 const EXISTENCE_ONLY_SIGNALS = new Set([

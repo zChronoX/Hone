@@ -341,4 +341,227 @@ describe("Workspace Context Discovery (scanner.ts) and Triage Engine (triage.ts)
     const missingScan = await scanWorkspace(path.join(dir, "does-not-exist"));
     expect(missingScan.status).toBe("not_found");
   });
+
+  it("skips reading README.md so MAX_FILES_READ slots are preserved for manifest files", async () => {
+    const dir = await makeTempDir("hone-readme-skip-");
+    await fs.writeFile(path.join(dir, "README.md"), "# Huge Readme\nReact Vue Tailwind", "utf8");
+    await fs.writeFile(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "lean-app", dependencies: { hono: "^4.0.0" } }),
+      "utf8",
+    );
+
+    const workspace = await scanWorkspace(dir);
+    expect(workspace.status).toBe("scanned");
+    expect(workspace.scanned_manifests).toEqual(["package.json"]);
+    expect(workspace.frameworks).toEqual(["Hono"]);
+  });
+
+  it("matches short explicit option keywords (mvp, prd, adr, vue, mui, tdd) safely without false positives", async () => {
+    const emptyDir = await makeTempDir("hone-short-kw-");
+    const workspace = await scanWorkspace(emptyDir);
+    const packs = getBundledDomainPacks();
+
+    const codingPack = packs.get("coding-architecture");
+    const apiPack = packs.get("product-api-spec");
+    const catchallPack = packs.get("general-catchall");
+    const uiPack = packs.get("ui-ux-design");
+    const debugPack = packs.get("debug-refactor-review");
+    if (!codingPack || !apiPack || !catchallPack || !uiPack || !debugPack) {
+      throw new Error("Expected all 5 bundled Domain Packs.");
+    }
+
+    const mvpTriage = runTriageEngine({
+      slots: codingPack.slots,
+      mode: "quick",
+      prompt: "Build an MVP CLI tool",
+      detected_domain: codingPack.id,
+      workspace,
+    });
+    expect(mvpTriage.auto_resolved).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "delivery_scope",
+          stage: "prompt",
+          resolved_value: "Focused MVP (mvp-focused)",
+        }),
+      ]),
+    );
+
+    const prdTriage = runTriageEngine({
+      slots: apiPack.slots,
+      mode: "quick",
+      prompt: "Write a PRD for user invitations",
+      detected_domain: apiPack.id,
+      workspace,
+    });
+    expect(prdTriage.auto_resolved).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "interface_paradigm",
+          stage: "prompt",
+          resolved_value: "Product Requirements (PRD) (product-requirements-spec)",
+        }),
+      ]),
+    );
+
+    const adrTriage = runTriageEngine({
+      slots: catchallPack.slots,
+      mode: "quick",
+      prompt: "Draft an ADR for cache eviction",
+      detected_domain: catchallPack.id,
+      workspace,
+    });
+    expect(adrTriage.auto_resolved).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "deliverable_format",
+          stage: "prompt",
+          resolved_value: "Trade-off & Comparison Memo (ADR) (decision-memo)",
+        }),
+      ]),
+    );
+
+    const vueMuiTriage = runTriageEngine({
+      slots: uiPack.slots,
+      mode: "quick",
+      prompt: "Build a Vue dashboard using MUI components",
+      detected_domain: uiPack.id,
+      workspace,
+    });
+    expect(vueMuiTriage.auto_resolved).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "frontend_framework",
+          stage: "prompt",
+          resolved_value: "Vue",
+        }),
+        expect.objectContaining({
+          id: "ui_styling_system",
+          stage: "prompt",
+          resolved_value: "Material UI",
+        }),
+      ]),
+    );
+
+    const shortOptionKeywordTriage = runTriageEngine({
+      slots: [
+        {
+          id: "custom_ui_kit",
+          label: "Custom UI Kit",
+          priority: "critical",
+          mode_min: "quick",
+          question: "Which kit?",
+          default: "mui-kit",
+          allow_creative_freedom: false,
+          options: [
+            {
+              value: "mui-kit",
+              label: "Material Kit",
+              tradeoff_note: "Prebuilt components.",
+              keywords: ["mui"],
+            },
+            {
+              value: "vue-kit",
+              label: "Vuetify Kit",
+              tradeoff_note: "Vue native.",
+              keywords: ["vue"],
+            },
+          ],
+        },
+      ],
+      mode: "quick",
+      prompt: "Build with MUI",
+      workspace,
+    });
+    expect(shortOptionKeywordTriage.auto_resolved).toEqual([
+      expect.objectContaining({
+        id: "custom_ui_kit",
+        stage: "prompt",
+        resolved_value: "Material Kit (mui-kit)",
+      }),
+    ]);
+
+    const tddTriage = runTriageEngine({
+      slots: debugPack.slots,
+      mode: "quick",
+      prompt: "Fix the session bug using TDD",
+      detected_domain: debugPack.id,
+      workspace,
+    });
+    expect(tddTriage.auto_resolved).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "regression_verification",
+          stage: "prompt",
+          resolved_value: "Failing-First Regression Test (failing-then-passing-test)",
+        }),
+      ]),
+    );
+
+    // Boundary safety: 'amvp' or 'overdue' must not match 'mvp' or 'vue'
+    const boundarySafeTriage = runTriageEngine({
+      slots: uiPack.slots,
+      mode: "quick",
+      prompt: "Build an overdue invoice dashboard with amvp layout",
+      detected_domain: uiPack.id,
+      workspace,
+    });
+    expect(boundarySafeTriage.auto_resolved).toHaveLength(0);
+  });
+
+  it("does not prematurely close critical slots on generic billing, parser, or onboarding prompts", async () => {
+    const emptyDir = await makeTempDir("hone-no-false-positive-");
+    const workspace = await scanWorkspace(emptyDir);
+    const packs = getBundledDomainPacks();
+
+    const apiPack = packs.get("product-api-spec");
+    const debugPack = packs.get("debug-refactor-review");
+    const catchallPack = packs.get("general-catchall");
+    if (!apiPack || !debugPack || !catchallPack) {
+      throw new Error("Expected bundled packs.");
+    }
+
+    const billingApiTriage = runTriageEngine({
+      slots: apiPack.slots,
+      mode: "quick",
+      prompt: "Define an API contract for our billing service",
+      detected_domain: apiPack.id,
+      workspace,
+    });
+    expect(billingApiTriage.auto_resolved).toHaveLength(0);
+    expect(billingApiTriage.open_questions.map((q) => q.id)).toContain("auth_and_tenancy");
+
+    const graphqlTriage = runTriageEngine({
+      slots: apiPack.slots,
+      mode: "quick",
+      prompt: "Design a GraphQL endpoint schema specification",
+      detected_domain: apiPack.id,
+      workspace,
+    });
+    expect(graphqlTriage.auto_resolved).toEqual([
+      expect.objectContaining({
+        id: "interface_paradigm",
+        resolved_value: "Typed RPC / GraphQL Contract (rpc-or-graphql)",
+      }),
+    ]);
+
+    const parserRefactorTriage = runTriageEngine({
+      slots: debugPack.slots,
+      mode: "quick",
+      prompt: "Refactor the legacy parser module",
+      detected_domain: debugPack.id,
+      workspace,
+    });
+    expect(parserRefactorTriage.open_questions.map((q) => q.id)).toContain("blast_radius");
+
+    const onboardingGuideTriage = runTriageEngine({
+      slots: catchallPack.slots,
+      mode: "quick",
+      prompt: "Write a clean onboarding guide",
+      detected_domain: catchallPack.id,
+      workspace,
+    });
+    expect(onboardingGuideTriage.open_questions.map((q) => q.id)).toContain("constraint_posture");
+  });
 });

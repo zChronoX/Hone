@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
@@ -50,11 +51,11 @@ describe("Hone MCP server tools and slash-prompts (in-memory transport)", () => 
     await server.close();
   });
 
-  it("registers export_spec, ping, and refine_prompt tools with schemas", async () => {
+  it("registers export_spec, ping, refine_prompt, and verify_against_spec tools with schemas", async () => {
     const result = await client.listTools();
     const names = result.tools.map((tool) => tool.name).sort();
 
-    expect(names).toEqual(["export_spec", "ping", "refine_prompt"]);
+    expect(names).toEqual(["export_spec", "ping", "refine_prompt", "verify_against_spec"]);
 
     const refineTool = result.tools.find((tool) => tool.name === "refine_prompt");
     expect(refineTool?.description).toBeTruthy();
@@ -63,19 +64,42 @@ describe("Hone MCP server tools and slash-prompts (in-memory transport)", () => 
     const exportTool = result.tools.find((tool) => tool.name === "export_spec");
     expect(exportTool?.description).toBeTruthy();
     expect(exportTool?.inputSchema).toBeDefined();
+
+    const verifyTool = result.tools.find((tool) => tool.name === "verify_against_spec");
+    expect(verifyTool?.description).toBeTruthy();
+    expect(verifyTool?.inputSchema).toBeDefined();
   });
 
-  it("registers refine-auto, refine-quick, and refine-deep slash-prompts", async () => {
+  it("registers refine-auto, refine-quick, refine-deep, and verify-spec slash-prompts", async () => {
     const promptsResult = await client.listPrompts();
     const promptNames = promptsResult.prompts.map((prompt) => prompt.name).sort();
 
-    expect(promptNames).toEqual(["refine-auto", "refine-deep", "refine-quick"]);
+    expect(promptNames).toEqual(["refine-auto", "refine-deep", "refine-quick", "verify-spec"]);
 
     const quickPrompt = promptsResult.prompts.find((prompt) => prompt.name === "refine-quick");
     const promptArg = quickPrompt?.arguments?.find((arg) => arg.name === "prompt");
     const workspaceArg = quickPrompt?.arguments?.find((arg) => arg.name === "workspace_path");
     expect(promptArg?.required).toBe(true);
     expect(workspaceArg?.required).toBe(false);
+
+    const verifyPrompt = await client.getPrompt({
+      name: "verify-spec",
+      arguments: {
+        spec_path: "docs/SPEC.md",
+        workspace_path: "/tmp/billing-app",
+        git_ref: "HEAD",
+      },
+    });
+    expect(verifyPrompt.messages).toHaveLength(1);
+    const verifyMsg = verifyPrompt.messages[0];
+    expect(verifyMsg?.role).toBe("user");
+    expect(verifyMsg?.content.type).toBe("text");
+    if (verifyMsg?.content.type === "text") {
+      expect(verifyMsg.content.text).toContain("verify_against_spec");
+      expect(verifyMsg.content.text).toContain('spec_path: "docs/SPEC.md"');
+      expect(verifyMsg.content.text).toContain('workspace_path: "/tmp/billing-app"');
+      expect(verifyMsg.content.text).toContain('git_ref: "HEAD"');
+    }
   });
 
   it("renders prompt messages for refine-auto, refine-quick, and refine-deep", async () => {
@@ -176,6 +200,57 @@ describe("Hone MCP server tools and slash-prompts (in-memory transport)", () => 
       },
     });
     expect(invalidResult.isError).toBe(true);
+  });
+
+  it("keeps SERVER_NAME and SERVER_VERSION synced with package.json and ships root LICENSE", () => {
+    const currentDir = path.dirname(fileURLToPath(import.meta.url));
+    const serverRoot = path.resolve(currentDir, "..");
+    const repoRoot = path.resolve(serverRoot, "..");
+    const pkg = JSON.parse(fs.readFileSync(path.join(serverRoot, "package.json"), "utf8")) as {
+      name: string;
+      version: string;
+    };
+
+    expect(SERVER_NAME).toBe(pkg.name);
+    expect(SERVER_VERSION).toBe(pkg.version);
+    expect(fs.existsSync(path.join(repoRoot, "LICENSE"))).toBe(true);
+  });
+
+  it("guides host LLMs on non-English prompts and routes Italian prompts accurately via host_hint", async () => {
+    const tools = await client.listTools();
+    const refineTool = tools.tools.find((tool) => tool.name === "refine_prompt");
+    expect(refineTool?.description).toContain("detected_domain");
+    expect(refineTool?.description).toContain("not in English");
+
+    const promptRes = await client.getPrompt({
+      name: "refine-quick",
+      arguments: {
+        prompt: "Progetta una dashboard per gli ordini",
+      },
+    });
+    const promptContent = promptRes.messages[0]?.content;
+    if (promptContent?.type === "text") {
+      expect(promptContent.text).toContain("not in English");
+      expect(promptContent.text).toContain("concise English entries");
+    }
+
+    const currentDir = path.dirname(fileURLToPath(import.meta.url));
+    const serverRoot = path.resolve(currentDir, "..");
+    const italianResult = await client.callTool({
+      name: "refine_prompt",
+      arguments: {
+        prompt: "Crea una vista per gestire gli utenti con filtri per ruolo",
+        mode: "auto",
+        workspace_path: serverRoot,
+        detected_domain: "ui-ux-design",
+        already_specified_facts: ["User management view with role filters"],
+      },
+    });
+    expect(italianResult.isError).toBeFalsy();
+    const markdown = extractFirstText(italianResult.content);
+    expect(markdown).toContain("`ui-ux-design`");
+    expect(markdown).toContain("routed via `host_hint`");
+    expect(markdown).toContain("User management view with role filters");
   });
 });
 

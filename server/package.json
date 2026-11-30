@@ -1,7 +1,7 @@
 {
   "name": "hone-mcp",
   "version": "0.1.0",
-  "description": "Lightweight local MCP server that transforms underspecified prompts into structured technical and design specifications.",
+  "description": "Pre-flight spec, triage, and verification MCP engine for AI coding agents.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -27,11 +27,14 @@
   "main": "./dist/index.js",
   "files": [
     "dist",
-    "packs"
+    "packs",
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "prepack": "npm run build",
+    "sync-docs": "node -e \"const fs=require('node:fs');for(const f of ['README.md','LICENSE']){if(fs.existsSync('../'+f))fs.copyFileSync('../'+f,f);}\"",
+    "prepack": "npm run sync-docs && npm run build",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "dev": "tsx src/index.ts",
     "start": "node dist/index.js",

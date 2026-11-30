@@ -2,6 +2,8 @@
 node_modules/
 server/node_modules/
 server/dist/
+server/README.md
+server/LICENSE
 coverage/
 *.tsbuildinfo
 *.tgz

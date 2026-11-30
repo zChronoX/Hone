@@ -1,7 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { isForbiddenFileName, scanWorkspace } from "../core/scanner.js";
+import {
+  isContainedWithin,
+  resolveContainedMarkdownPath,
+  validateSafeWorkspaceRoot,
+} from "../core/path-safety.js";
 import { type ExportSpecInput, ExportSpecInputSchema } from "../schemas/tool-inputs.js";
 
 export interface ExportSpecResult {
@@ -21,76 +25,6 @@ const DEFAULT_VERIFICATION_CHECKLIST = [
 ].join("\n");
 
 const CHECKLIST_ITEM_PATTERN = /^\s*[-*]\s+\[[ xX]\]\s+/m;
-const BLOCKED_SEGMENTS = new Set([".git", "node_modules"]);
-
-function validateRelativeMarkdownPath(outputPath: string): string {
-  const trimmed = outputPath.trim();
-  if (trimmed.length === 0) {
-    throw new Error("output_path must not be empty.");
-  }
-
-  if (trimmed.includes("\0")) {
-    throw new Error("output_path contains invalid null bytes.");
-  }
-
-  if (path.isAbsolute(trimmed) || /^[a-zA-Z]:/.test(trimmed) || trimmed.startsWith("\\\\")) {
-    throw new Error(`output_path '${trimmed}' must be relative to the workspace root.`);
-  }
-
-  const rawSegments = trimmed.split(/[\\/]+/);
-  for (const segment of rawSegments) {
-    if (segment.length === 0 || segment === "." || segment === "..") {
-      throw new Error(`output_path '${trimmed}' contains an invalid or escaping path segment.`);
-    }
-    if (BLOCKED_SEGMENTS.has(segment.toLowerCase())) {
-      throw new Error(`output_path '${trimmed}' cannot target protected directory '${segment}'.`);
-    }
-  }
-
-  const fileName = rawSegments[rawSegments.length - 1];
-  if (fileName === undefined || isForbiddenFileName(fileName)) {
-    throw new Error(`output_path '${trimmed}' targets a forbidden or secret filename.`);
-  }
-
-  if (path.extname(fileName).toLowerCase() !== ".md") {
-    throw new Error(`output_path '${trimmed}' must use a .md Markdown extension.`);
-  }
-
-  return rawSegments.join(path.sep);
-}
-
-async function resolveNearestRealParent(dirPath: string): Promise<string> {
-  let current = dirPath;
-  while (true) {
-    try {
-      return await fs.realpath(current);
-    } catch {
-      const parent = path.dirname(current);
-      if (parent === current) {
-        return current;
-      }
-      current = parent;
-    }
-  }
-}
-
-function isContainedWithin(rootDir: string, targetPath: string): boolean {
-  const relative = path.relative(rootDir, targetPath);
-  return (
-    relative.length > 0 &&
-    !relative.startsWith("..") &&
-    relative !== ".." &&
-    !path.isAbsolute(relative)
-  );
-}
-
-function isSameOrContainedWithin(rootDir: string, targetDir: string): boolean {
-  const relative = path.relative(rootDir, targetDir);
-  if (relative === "") {
-    return true;
-  }
-  return !relative.startsWith("..") && relative !== ".." && !path.isAbsolute(relative);
-}
 
 export function ensureVerificationChecklist(markdown: string): string {
   const trimmedEnd = markdown.trimEnd();
@@ -105,45 +39,45 @@ export function ensureVerificationChecklist(markdown: string): string {
  * verification checklist is present, and exports `SPEC.md` (or custom `.md` path) to disk.
  */
 export async function exportSpecFile(input: ExportSpecInput): Promise<ExportSpecResult> {
-  const workspace = await scanWorkspace(input.workspace_path);
-  if (
-    workspace.status === "rejected_unsafe_root" ||
-    workspace.status === "not_found" ||
-    workspace.resolved_path === null
-  ) {
-    throw new Error(
-      workspace.rejection_reason ??
-        `Cannot export specification: workspace status is '${workspace.status}'.`,
-    );
-  }
+  const workspaceRoot = await validateSafeWorkspaceRoot(
+    input.workspace_path,
+    "export specification",
+  );
+  const { realWorkspaceRoot, normalizedRelativePath, targetPath } =
+    await resolveContainedMarkdownPath({
+      workspaceRoot,
+      rawRelativePath: input.output_path,
+      fieldName: "output_path",
+    });
 
-  const workspaceRoot = path.resolve(workspace.resolved_path);
-  const safeRelative = validateRelativeMarkdownPath(input.output_path);
-  const targetPath = path.resolve(workspaceRoot, safeRelative);
-
-  if (!isContainedWithin(workspaceRoot, targetPath)) {
-    throw new Error(`output_path '${input.output_path}' resolves outside the workspace boundary.`);
-  }
-
-  const realWorkspaceRoot = await fs.realpath(workspaceRoot);
-  const realTargetParent = await resolveNearestRealParent(path.dirname(targetPath));
-  if (!isSameOrContainedWithin(realWorkspaceRoot, realTargetParent)) {
-    throw new Error(
-      `output_path '${input.output_path}' follows a symlink outside the workspace boundary.`,
-    );
-  }
-
-  if (!input.overwrite) {
-    let alreadyExists = false;
-    try {
-      await fs.access(targetPath);
-      alreadyExists = true;
-    } catch {
-      // Target does not exist yet; safe to create.
+  let targetStat: Awaited<ReturnType<typeof fs.lstat>> | null = null;
+  try {
+    targetStat = await fs.lstat(targetPath);
+  } catch (error) {
+    const errCode =
+      typeof error === "object" && error !== null && "code" in error
+        ? (error as { readonly code?: unknown }).code
+        : undefined;
+    if (errCode !== "ENOENT") {
+      throw error;
     }
-    if (alreadyExists) {
+  }
+
+  if (targetStat !== null) {
+    if (targetStat.isSymbolicLink()) {
       throw new Error(
-        `Target file '${safeRelative.replace(/\\/g, "/")}' already exists and overwrite is false.`,
+        `output_path '${input.output_path}' targets a symbolic link and cannot be written.`,
+      );
+    }
+    const realTargetPath = await fs.realpath(targetPath);
+    if (!isContainedWithin(realWorkspaceRoot, realTargetPath)) {
+      throw new Error(
+        `output_path '${input.output_path}' follows a symlink outside the workspace boundary.`,
+      );
+    }
+    if (!input.overwrite) {
+      throw new Error(
+        `Target file '${normalizedRelativePath}' already exists and overwrite is false.`,
       );
     }
   }

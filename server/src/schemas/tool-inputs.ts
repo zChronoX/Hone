@@ -144,7 +144,7 @@ export const RefinePromptInputSchema = z.object({
     .optional()
     .describe("Optional path to the active project workspace."),
   detected_domain: DomainIdSchema.optional().describe(
-    "Optional domain hint pre-classified by the host LLM.",
+    "Domain hint pre-classified by the host LLM. Always populate this field, especially for non-English user prompts where English keyword routing would otherwise fall back.",
   ),
   secondary_domain: DomainIdSchema.optional().describe(
     "Optional secondary domain hint for dual-pack composition on cross-domain prompts.",
@@ -154,14 +154,14 @@ export const RefinePromptInputSchema = z.object({
     .max(30)
     .optional()
     .describe(
-      "Optional list of concrete facts, technologies, or requirements already explicitly stated in the prompt.",
+      "List of concrete facts, technologies, or requirements already explicitly stated in the prompt, normalized into concise English (especially for non-English prompts).",
     ),
   detected_constraints: z
     .array(z.string().trim().min(1))
     .max(30)
     .optional()
     .describe(
-      "Optional list of hard constraints (stack, security, compatibility, performance) already stated in the prompt.",
+      "List of hard constraints (stack, security, compatibility, performance) already stated in the prompt, normalized into concise English (especially for non-English prompts).",
     ),
   answers: z
     .record(z.string(), z.string())
@@ -225,3 +225,72 @@ export const ExportSpecInputSchema = z.object({
 });
 
 export type ExportSpecInput = z.infer<typeof ExportSpecInputSchema>;
+
+/**
+ * Strict Git ref validation pattern rejecting shell metacharacters and leading hyphens
+ * to prevent CLI flag injection when passed to `git`.
+ */
+export const GIT_REF_REGEX = /^(?!-)[a-zA-Z0-9._/~^-]{1,100}$/;
+
+export const GitRefSchema = z
+  .string()
+  .trim()
+  .regex(
+    GIT_REF_REGEX,
+    "git_ref must match /^[a-zA-Z0-9._/~^-]{1,100}$/ and must not start with '-'.",
+  );
+
+/**
+ * Input schema for the `verify_against_spec` MCP tool.
+ */
+export const VerifyAgainstSpecInputSchema = z.object({
+  workspace_path: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Optional workspace root directory to inspect and verify against a specification."),
+  spec_path: z
+    .string()
+    .trim()
+    .min(1)
+    .default("SPEC.md")
+    .describe(
+      "Relative workspace path to the Markdown specification file (defaults to 'SPEC.md'; must stay inside the workspace and use .md).",
+    ),
+  git_ref: GitRefSchema.optional().describe(
+    "Optional Git ref (branch, tag, or commit such as 'HEAD') to diff against. Must match /^[a-zA-Z0-9._/~^-]{1,100}$/ without a leading hyphen.",
+  ),
+  include_diff_excerpt: z
+    .boolean()
+    .default(true)
+    .describe(
+      "When true, includes a bounded unified diff excerpt (up to 24 KB) excluding secrets, lockfiles, and binary files.",
+    ),
+});
+
+export type VerifyAgainstSpecInput = z.infer<typeof VerifyAgainstSpecInputSchema>;
+
+/**
+ * Argument schema for the `/verify-spec` slash-prompt.
+ */
+export const VerifySpecSlashArgsSchema = z.object({
+  spec_path: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Optional relative workspace path to the Markdown specification (defaults to 'SPEC.md')."),
+  workspace_path: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Optional path to the active project workspace."),
+  git_ref: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Optional Git ref to diff against (for example 'HEAD' or 'main')."),
+});

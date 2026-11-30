@@ -23,7 +23,7 @@ export function registerRefinePromptTool(
     {
       title: "Refine Prompt",
       description:
-        "Transform an underspecified prompt into a structured 5-section technical or design specification using silent workspace discovery, Domain Pack routing, 3-stage triage, and native Elicitation or conversational fallback. IMPORTANT: When this tool returns '# Hone Refined Specification', you MUST output the complete Markdown specification verbatim in your chat response rather than summarizing it.",
+        "Transform an underspecified prompt into a structured 5-section technical or design specification using silent workspace discovery, Domain Pack routing, 3-stage triage, and native Elicitation or conversational fallback. Always populate 'detected_domain' (and 'secondary_domain' when cross-domain) and normalize explicit facts and constraints into concise English entries in 'already_specified_facts' and 'detected_constraints' -- especially when the user prompt is not in English (e.g., Italian or other languages) -- so routing and slot triage remain accurate. IMPORTANT: When this tool returns '# Hone Refined Specification', you MUST output the complete Markdown specification verbatim in your chat response rather than summarizing it.",
       inputSchema: RefinePromptInputSchema,
     },
     async (input, ctx) => {
@@ -49,6 +49,7 @@ export function registerRefinePromptTool(
         mode: input.mode,
         prompt: input.prompt,
         detected_domain: route.pack.id,
+        primary_pack_id: route.primary_pack.id,
         already_specified_facts: input.already_specified_facts,
         detected_constraints: input.detected_constraints,
         workspace: route.focused_workspace,

@@ -41,6 +41,7 @@ export interface TriageEngineParams {
   readonly mode: OperatingMode;
   readonly prompt: string;
   readonly detected_domain?: DomainId | undefined;
+  readonly primary_pack_id?: DomainId | undefined;
   readonly already_specified_facts?: readonly string[] | undefined;
   readonly detected_constraints?: readonly string[] | undefined;
   readonly workspace: WorkspaceContext;
@@ -98,6 +99,28 @@ const TEST_RUNNER_MENTION_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/\bcypress\b/i, "Cypress"],
   [/\bgoogletest\b|\bgtest\b|\bctest\b/i, "CTest / GoogleTest"],
 ];
+
+const GENERIC_IMPLICIT_OPTION_TERMS = new Set([
+  "auto",
+  "none",
+  "default",
+  "other",
+  "custom",
+  "basic",
+  "simple",
+  "minimal",
+  "standard",
+  "internal",
+  "general",
+  "clean",
+  "fast",
+  "team",
+  "service",
+  "module",
+  "error",
+  "public",
+  "existing",
+]);
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -229,8 +252,21 @@ function tryResolveFromPrompt(slot: TriageSlot, corpus: string): AutoResolvedSlo
   }
 
   for (const option of slot.options) {
-    const terms = [option.value, option.label, ...(option.keywords ?? [])];
-    if (terms.some((term) => term.length >= 4 && containsTermBoundarySafe(corpus, term))) {
+    const explicitKeywords = option.keywords ?? [];
+    const matchedExplicit = explicitKeywords.some((keyword) =>
+      containsTermBoundarySafe(corpus, keyword),
+    );
+    const implicitTerms = [option.value, option.label];
+    const matchedImplicit = implicitTerms.some((term) => {
+      const normalized = term.trim().toLowerCase();
+      return (
+        normalized.length >= 4 &&
+        !GENERIC_IMPLICIT_OPTION_TERMS.has(normalized) &&
+        containsTermBoundarySafe(corpus, term)
+      );
+    });
+
+    if (matchedExplicit || matchedImplicit) {
       return {
         id: slot.id,
         label: slot.label,
@@ -335,6 +371,7 @@ function toClarificationQuestion(slot: TriageSlot): ClarificationQuestion {
 function selectQuickQuestionsBalanced(
   quickCandidates: readonly TriageSlot[],
   maxQuickQuestions: number,
+  primaryPackId?: DomainId | undefined,
 ): ReadonlySet<string> {
   const selectedIds = new Set<string>();
   const originOrder: string[] = [];
@@ -346,21 +383,27 @@ function selectQuickQuestionsBalanced(
   }
 
   if (originOrder.length >= 2) {
-    const primaryOrigin = originOrder[0];
-    const secondaryOrigin = originOrder[1];
-    const primaryQuota = Math.ceil(maxQuickQuestions / 2);
-    const secondaryQuota = Math.floor(maxQuickQuestions / 2);
+    const primaryOrigin =
+      primaryPackId !== undefined && originOrder.includes(primaryPackId)
+        ? primaryPackId
+        : originOrder[0];
+    const secondaryOrigin = originOrder.find((origin) => origin !== primaryOrigin);
 
-    let primaryPicked = 0;
-    let secondaryPicked = 0;
+    if (primaryOrigin !== undefined && secondaryOrigin !== undefined) {
+      const primaryQuota = Math.ceil(maxQuickQuestions / 2);
+      const secondaryQuota = Math.floor(maxQuickQuestions / 2);
 
-    for (const slot of quickCandidates) {
-      if (slot.origin_pack === primaryOrigin && primaryPicked < primaryQuota) {
-        selectedIds.add(slot.id);
-        primaryPicked += 1;
-      } else if (slot.origin_pack === secondaryOrigin && secondaryPicked < secondaryQuota) {
-        selectedIds.add(slot.id);
-        secondaryPicked += 1;
+      let primaryPicked = 0;
+      let secondaryPicked = 0;
+
+      for (const slot of quickCandidates) {
+        if (slot.origin_pack === primaryOrigin && primaryPicked < primaryQuota) {
+          selectedIds.add(slot.id);
+          primaryPicked += 1;
+        } else if (slot.origin_pack === secondaryOrigin && secondaryPicked < secondaryQuota) {
+          selectedIds.add(slot.id);
+          secondaryPicked += 1;
+        }
       }
     }
   }
@@ -387,6 +430,7 @@ export function runTriageEngine(params: TriageEngineParams): TriageResult {
     mode,
     prompt,
     detected_domain,
+    primary_pack_id,
     already_specified_facts,
     detected_constraints,
     workspace,
@@ -446,7 +490,11 @@ export function runTriageEngine(params: TriageEngineParams): TriageResult {
     const quickRequired = ranked.filter(
       (slot) => slot.mode_min === "quick" && slot.priority !== "optional",
     );
-    const selectedIds = selectQuickQuestionsBalanced(quickRequired, max_quick_questions);
+    const selectedIds = selectQuickQuestionsBalanced(
+      quickRequired,
+      max_quick_questions,
+      primary_pack_id,
+    );
 
     for (const slot of ranked) {
       if (slot.mode_min !== "quick") {
