@@ -1,0 +1,176 @@
+id: general-catchall
+name: General Technical & Workflow Planning
+description: Catch-all Domain Pack for prompts spanning automation, documentation, research, cross-functional planning, or tasks outside specialized code, UI, debug, and API verticals.
+intent_keywords:
+  - plan
+  - strategy
+  - workflow
+  - automation
+  - documentation
+  - guide
+  - checklist
+  - runbook
+  - proposal
+  - comparison
+  - brainstorm
+  - research
+trigger_keywords:
+  - roadmap
+  - onboarding
+  - process
+  - template
+  - summary
+  - evaluation
+  - architecture decision
+  - adr
+  - tradeoffs
+  - project
+workspace_detectors:
+  dir_hints:
+    - docs
+    - scripts
+    - .github
+slots:
+  - id: deliverable_format
+    label: Deliverable Format
+    priority: critical
+    mode_min: quick
+    question: What concrete output format should the refined specification drive toward?
+    default: actionable-spec
+    allow_creative_freedom: true
+    options:
+      - value: actionable-spec
+        label: Actionable Execution Plan / Spec
+        tradeoff_note: Structured steps, ownership boundaries, and measurable exit criteria ready for execution.
+        keywords:
+          - plan
+          - workflow
+          - spec
+          - roadmap
+      - value: decision-memo
+        label: Trade-off & Comparison Memo (ADR)
+        tradeoff_note: Evaluates options against explicit criteria before committing to implementation.
+        keywords:
+          - comparison
+          - tradeoffs
+          - adr
+          - research
+          - evaluation
+      - value: runbook-or-guide
+        label: Operational Runbook / Documentation
+        tradeoff_note: Step-by-step reproducible instructions, prerequisites, and rollback/recovery notes.
+        keywords:
+          - runbook
+          - documentation
+          - guide
+          - onboarding
+  - id: rigor_and_scope
+    label: Scope & Rigor Target
+    priority: critical
+    mode_min: quick
+    question: How thorough and hardened should the resulting deliverable be?
+    default: complete-and-verifiable
+    allow_creative_freedom: false
+    options:
+      - value: complete-and-verifiable
+        label: Complete & Verifiable
+        tradeoff_note: Covers constraints, edge cases, and objective verification criteria; requires more detail.
+        keywords:
+          - complete
+          - thorough
+          - verify
+      - value: concise-mvp
+        label: Concise High-Leverage Draft
+        tradeoff_note: Prioritizes clarity and speed on core goals while deferring exhaustive edge matrices.
+        keywords:
+          - mvp
+          - concise
+          - fast
+      - value: exploratory-options
+        label: Exploratory / Divergent Options
+        tradeoff_note: Surfaces multiple creative directions and explicit unknowns rather than locking early.
+        keywords:
+          - brainstorm
+          - explore
+          - ideas
+  - id: constraint_posture
+    label: Constraints & Assumptions
+    priority: high
+    mode_min: quick
+    question: How strictly should existing tools, timelines, or conventions constrain recommendations?
+    default: respect-existing-context
+    allow_creative_freedom: true
+    options:
+      - value: respect-existing-context
+        label: Align With Existing Workspace & Conventions
+        tradeoff_note: Minimizes friction by reusing existing project tooling and terminology where present.
+        keywords:
+          - existing
+          - workspace
+          - conventions
+      - value: clean-slate-optimal
+        label: Clean-Slate Optimal Recommendation
+        tradeoff_note: Optimizes for ideal long-term ergonomics even if it proposes new tooling or structure.
+        keywords:
+          - clean
+          - optimal
+          - new
+  - id: acceptance_verification
+    label: Acceptance Criteria Style
+    priority: high
+    mode_min: quick
+    question: How should completion and quality be verified at the end of execution?
+    default: explicit-checklist
+    allow_creative_freedom: true
+    options:
+      - value: explicit-checklist
+        label: Verifiable Completion Checklist
+        tradeoff_note: Concrete pass/fail conditions that eliminate ambiguity at handoff.
+        keywords:
+          - checklist
+          - criteria
+          - verify
+      - value: runnable-artifact
+        label: Runnable Artifact or Script Validation
+        tradeoff_note: Requires executing or dry-running the output artifact to prove correctness.
+        keywords:
+          - script
+          - automation
+          - dry-run
+  - id: audience_and_detail
+    label: Target Audience & Detail
+    priority: optional
+    mode_min: deep
+    question: Who will consume the output and what level of technical detail fits best?
+    default: engineering-peers
+    allow_creative_freedom: true
+    options:
+      - value: engineering-peers
+        label: Technical Implementation Peers
+        tradeoff_note: Direct, concrete terminology with minimal introductory prose.
+        keywords:
+          - engineering
+          - technical
+          - developers
+      - value: mixed-stakeholders
+        label: Mixed Technical & Product Stakeholders
+        tradeoff_note: Balances executive summary and trade-offs with technical precision.
+        keywords:
+          - stakeholders
+          - product
+          - team
+output_sections:
+  objective_framing: Frame the request with a clear goal, explicit target format, unambiguous constraints, and objective completion criteria.
+  hard_constraint_rules:
+    - Separate verified facts and explicit constraints from unverified assumptions.
+    - Keep deliverables focused on concrete, verifiable outcomes without inventing unrequested scope.
+  freedom_guidance:
+    - Organize subsections, examples, and supporting artifacts in the clearest structure for the target deliverable format.
+    - Surface high-leverage risks, open trade-offs, and recommended next actions explicitly.
+  edge_cases_to_consider:
+    - Missing prerequisites, ambiguous ownership boundaries, or conflicting assumptions.
+    - Failure or rollback paths if automated steps or processes do not complete cleanly.
+  review_checklist:
+    - Target deliverable format, scope rigor, and constraints are explicitly honored.
+    - Open assumptions and edge cases are documented rather than silently assumed.
+    - Actionable completion criteria can be checked objectively item by item.

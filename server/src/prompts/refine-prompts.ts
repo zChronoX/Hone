@@ -54,6 +54,11 @@ function buildPromptInstruction(
     "Pre-populate `detected_domain`, `already_specified_facts`, and `detected_constraints` from facts already explicit in the request.",
     "If `refine_prompt` returns `needs_clarification`, ask the listed questions concisely in a single message (showing defaults and trade-offs), then call `refine_prompt` once more passing `answers` and optional `custom_notes`.",
     "Once you receive '# Hone Refined Specification', render the full Markdown specification verbatim in your chat reply so the user can inspect and copy it directly (never collapse it into a short summary). Unless the user explicitly requested immediate implementation, pause after presenting the specification and ask whether to proceed.",
+    ...(mode === "deep"
+      ? [
+          "If the user confirms they want to save the refined specification to disk (for example `SPEC.md`), call `export_spec` with the Markdown text.",
+        ]
+      : []),
     "",
     "User prompt:",
     rawPrompt,

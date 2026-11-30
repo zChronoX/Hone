@@ -1,6 +1,6 @@
 # Hone (`hone-mcp`) — Architecture Document
 
-> **Document status:** v1.4 (Living Document — Phase 3 Complete)  
+> **Document status:** v1.5 (Living Document — Phase 4 Complete)  
 > **Purpose:** Define the vision, technical decisions, system architecture, known limitations, and incremental roadmap for **Hone**, an MCP server dedicated to turning underspecified prompts into high-precision technical and design specifications.  
 > **Repository policy:** All repository documentation, code, comments, logs, configuration, and commit messages are written in clean, professional English, with zero emojis anywhere in source files, comments, or runtime logs.
 
@@ -53,7 +53,7 @@ In day-to-day work with advanced LLMs — especially across software engineering
 
 ## 3. Three Operating Modes
 
-The server exposes a coherent entry point (health check tool `ping`, primary tool `refine_prompt`, Phase 4 `export_spec`, plus slash-prompts for chat convenience) across three depth levels. Under the default `.mcp.json` server key `hone`, clients namespace the slash-prompts cleanly (for example `/mcp.hone.refine-auto` or `/hone:refine-auto`), avoiding redundant `hone.hone-*` naming:
+The server exposes a coherent entry point (health check tool `ping`, primary tool `refine_prompt`, safe export tool `export_spec`, plus slash-prompts for chat convenience) across three depth levels. Under the default `.mcp.json` server key `hone`, clients namespace the slash-prompts cleanly (for example `/mcp.hone.refine-auto` or `/hone:refine-auto`), avoiding redundant `hone.hone-*` naming:
 
 | Mode | Target User Profile | Server Behavior | Output Produced |
 | :--- | :--- | :--- | :--- |
@@ -66,16 +66,17 @@ The server exposes a coherent entry point (health check tool `ping`, primary too
 ## 4. System Architecture
 
 ### 4.1 MCP Interface Layer
-* Exposes the primary `refine_prompt` tool (alongside `ping` for connectivity checks and Phase 4 `export_spec` for writing `SPEC.md`).
+* Exposes the primary `refine_prompt` tool (alongside `ping` for connectivity checks and `export_spec` for workspace-contained `SPEC.md` writing).
+* Accepts the raw prompt, chosen operating mode, optional workspace path, host-pre-extracted metadata (including `detected_domain` and `secondary_domain` hints), and optional fallback `answers`.
 * Exposes slash-prompts (`refine-auto`, `refine-quick`, `refine-deep`) for single-command invocation in chat.
-* Accepts the raw prompt, chosen operating mode, optional workspace path, host-pre-extracted metadata, and optional fallback `answers`.
 * Returns resolved specifications as dual `TextContent` blocks (`annotations.audience: ["user", "assistant"]` on the `# Hone Refined Specification` Markdown body plus an `["assistant"]` presentation directive) so agent-mode hosts render the full specification verbatim in chat rather than collapsing it into a tool-output summary.
+* Plans CLI diagnostic flags (`--version`, `--help`, `--check`) on the `hone-mcp` entry point in Phase 5 so terminal users can inspect package metadata, Node compatibility, and YAML pack health without opening a stdio session.
 
 ### 4.2 Domain Router & Pack Loader
-* Loads and validates bundled Domain Packs against Zod v4 schemas (`domain-pack.ts`) at startup, resolving `server/packs/*.yaml` relative to `import.meta.url` so both local builds and `npx hone-mcp` runs locate assets reliably.
-* Classifies the request toward the best-matching vertical Domain Pack via host hint, boundary-safe trigger keywords, and workspace signals, or falls back when no vertical matches.
-* In multi-stack monorepos, narrows `WorkspaceContext` (`focusWorkspaceForDomain`) onto the level-2 subpackage (`frontend/`, `server/`, etc.) best aligned with the routed domain and prompt mentions.
-* Supports lightweight composition when a request spans two adjacent domains (planned for Phase 4).
+* Loads and validates bundled Domain Packs against Zod v4 schemas (`domain-pack.ts`) at startup, resolving `server/packs/*.yaml` relative to `import.meta.url` so both local builds and `npx hone-mcp` runs locate assets reliably. Phase 5 adds support for optional project-local custom packs in `.hone/packs/*.yaml` validated with the same `DomainPackSchema`.
+* Classifies requests using weighted keyword scoring (`intent_keywords` weighted `+4` single-word / `+5` multi-word vs. non-duplicate `trigger_keywords` `+2`/`+3`, plus a `+1` workspace detector alignment bonus) or honors explicit host hints (`detected_domain`), keeping `general-catchall` strictly as a fallback when no vertical pack matches (or when explicitly hinted).
+* In multi-stack monorepos, narrows `WorkspaceContext` (`focusWorkspaceForDomain`) onto the level-2 subpackage (`frontend/`, `server/`, etc.) best aligned with the routed primary domain and prompt mentions.
+* Implements deduplicated **Dual-Pack Composition** (`composeDomainPacks`): triggered explicitly via `secondary_domain` or automatically when a strong secondary vertical scores `runnerUp.score >= 5 && runnerUp.score >= top.score * 0.5`. Composition tags each slot with `origin_pack`, deduplicates colliding slot IDs and shared `auto_resolve_from` keys, and merges bounded `output_sections` rules, guidance, edge cases, and checklists cleanly.
 
 ### 4.3 Workspace Context Discovery (Silent Scanner)
 * **Workspace Path Resolution Chain:** Because MCP `Roots` is deprecated (SEP-2577), the server resolves the target directory deterministically in order:
@@ -88,7 +89,7 @@ The server exposes a coherent entry point (health check tool `ping`, primary too
 ### 4.4 Triage Engine (3-Stage Anti-Obvious-Question Engine)
 * **Stage 1 — Slot Filling from Prompt:** Marks slots already stated or implied in the user's prompt as resolved (combining structured pre-extraction parameters from the host LLM with server-side heuristics).
 * **Stage 2 — Slot Filling from Workspace:** Cross-references remaining slots against `WorkspaceContext` (for example, detecting React + Tailwind + TypeScript eliminates framework and styling questions).
-* **Stage 3 — High-Impact Gap Filter:** Ranks remaining open slots by impact and reversibility:
+* **Stage 3 — High-Impact Gap Filter:** Ranks remaining open slots by impact and reversibility, enforces balanced multi-pack budgeting (`selectQuickQuestionsBalanced` picks up to `2+2` questions across primary and secondary `origin_pack`s in `quick` mode with priority backfill, capped at `<= 4`; `deep` mode is capped at `DEFAULT_MAX_DEEP_QUESTIONS = 8`), and routes overflow or optional creative slots appropriately:
   * *Critical / irreversible* -> selected to ask the user.
   * *Secondary / reversible* -> resolved with declared defaults or delegated to *Intentional Freedom Spaces*.
 
@@ -104,6 +105,11 @@ Compiles the final prompt or specification in clean, scannable Markdown with fiv
 4. **Intentional Freedom Spaces** (areas where the host model is encouraged to propose better or creative solutions).
 5. **Edge Cases, Acceptance Criteria & Review Checklist** (objective criteria to verify final output).
 
+### 4.7 Safe Specification Export (`export_spec`)
+* Validates target workspace safety via `scanWorkspace` before writing (rejecting system roots, bare home directories, or missing roots).
+* Enforces strict relative workspace containment on `output_path` (default `SPEC.md`): rejects null bytes, absolute or UNC paths, `..` traversal segments, protected `.git` and `node_modules` directories, secret filenames flagged by `isForbiddenFileName`, non-`.md` extensions, and symlink escapes verified with `fs.realpath`.
+* Protects existing files when `overwrite: false`, guarantees a `- [ ]` review checklist is present (appending `## Verification Checklist` if omitted), creates parent subdirectories as needed, and returns normalized forward-slash `relative_path`, `bytes_written`, and `has_review_checklist: true`.
+
 ---
 
 ## 5. Domain Pack Ecosystem
@@ -117,13 +123,14 @@ Compiles the final prompt or specification in clean, scannable Markdown with fiv
 
 ### 5.2 Conceptual Structure of a Domain Pack
 Each pack is a declarative YAML file validated against a shared Zod schema defining:
-* `id`, `name`, `description`, `trigger_keywords` (for routing and composition).
+* `id`, `name`, `description`, optional `intent_keywords`, `trigger_keywords` (for weighted routing and dual-pack composition).
 * `workspace_detectors`: list of file/dependency signals relevant to the domain.
 * `slots`: list of decision dimensions, each containing:
   * `id`, `label`, `priority` (`critical` | `high` | `optional`), `mode_min` (`quick` | `deep`).
   * `auto_resolve_from`: `WorkspaceContext` key that automatically closes the slot.
+  * Optional relevance filters (`relevant_domains`, `relevant_keywords`) and composition origin tag (`origin_pack`).
   * `question`: concise, direct question.
-  * `options`: quick choices with `value`, `label`, and `tradeoff_note` (benefits and what is given up).
+  * `options`: quick choices with `value`, `label`, `tradeoff_note` (benefits and what is given up), and optional `keywords` for prompt-stage auto-resolution.
   * `default`: recommended value when skipped or in `auto` mode.
   * `allow_creative_freedom`: flag indicating whether an unpinned slot should be delegated to the LLM's freedom space.
 * `output_sections`: domain-specific composition rules and review checklist items.
@@ -185,7 +192,9 @@ hone-mcp/
 | **Friction between speed-focused and control-focused users:** Too many questions repel fast workflows; closed options frustrate power users. | Medium | Three distinct modes (`auto` / `quick` / `deep`) + hybrid forms capped at 2–4 questions in `quick`, preselected defaults, and an always-present `custom_notes` field. |
 | **Workspace scan security and privacy:** Reading sensitive or massive directories could leak secrets or stall the server. | High | Strict **manifest allowlist** (`package.json`, `pyproject.toml`, `Cargo.toml`, `CMakeLists.txt`, `tsconfig.json`, CSS/linter configs, `README.md`), tight size/depth caps (levels 1–2 only), and hard exclusion of `.env*`, key files, and heavy directories (`node_modules`, `.git`, `dist`, `build`). |
 | **Bundled YAML pack resolution under `npx` distribution:** Relative CWD paths break when executed via global or ephemeral `npx` cache. | Medium | Resolve `packs/` relative to `import.meta.url` and include `"packs"` alongside `"dist"` in `server/package.json#files` (implemented in Phase 3). |
-| **Domain Pack quality drift over time:** Verbose or textbook-style questions degrade UX. | Medium | Offline Python `/evals` suite with real prompt datasets and automated rubrics verifying conciseness, relevance, and context awareness before releases. |
+| **Cross-domain requests & keyword tie-break collisions:** Unweighted keyword counts can misroute mixed prompts (e.g., UI + API) or overload `quick` mode with duplicate questions. | Medium | Weighted `intent_keywords` vs. `trigger_keywords` scoring, deduplicated `composeDomainPacks` (`origin_pack` + slot/auto-resolve deduplication), balanced `2+2` `quick` cap (`<= 4`), and `deep` cap (`<= 8`). |
+| **Arbitrary file writes or path traversal during spec export:** Writing specification artifacts to disk risks overwriting secrets or escaping the project root. | High | `export_spec` enforces `scanWorkspace` root validation, `.md`-only extension checks, `.git`/`node_modules`/secret-file blocklists, `path.relative` + `fs.realpath` symlink containment, and explicit `overwrite` control. |
+| **Domain Pack quality drift over time:** Verbose or textbook-style questions degrade UX. | Medium | Offline Python `/evals` suite running deterministically over real MCP `stdio` JSON-RPC (`node ./server/dist/index.js`, zero external API keys required for baseline metrics) plus optional LLM-judged checks before releases. |
 
 ---
 
@@ -227,27 +236,34 @@ Each phase produces a verifiable deliverable before moving on. Newly discovered 
   * Author and test `coding-architecture.yaml` and `ui-ux-design.yaml`.
 * **Exit criteria:** Real runs on underspecified coding and UI/UX prompts across all three modes produce clean, bloat-free specs and relevant questions.
 
-### Phase 4 — Remaining Packs & `SPEC.md` Export Flow
-* **Goal:** Complete domain coverage and close the loop toward final review.
+### Phase 4 — Remaining Packs, Dual-Pack Composition & `SPEC.md` Export Flow `[Completed]`
+* **Goal:** Complete domain coverage, handle cross-domain prompts cleanly, and close the loop toward final review via safe file export.
 * **Activities:**
-  * Author `debug-refactor-review.yaml`, `product-api-spec.yaml`, and `general-catchall.yaml`.
-  * Support dual-pack composition (for example, UI + Coding).
-  * Add optional `export_spec` (`SPEC.md`) export with a verifiable code-review checklist.
-* **Exit criteria:** Any prompt across the four verticals or general catch-all is handled coherently without trivial questions.
+  * Author `debug-refactor-review.yaml`, `product-api-spec.yaml`, and `general-catchall.yaml`, and add weighted `intent_keywords` scoring across all 5 YAML Domain Packs (`router.ts`), keeping `general-catchall` strictly as fallback when no vertical pack matches or when explicitly hinted.
+  * Implement deduplicated dual-pack composition (`composeDomainPacks` + `secondary_domain` input + automatic strong runner-up composition when `runnerUp.score >= 5 && runnerUp.score >= top.score * 0.5`), paired with balanced `2+2` `quick` question selection (`<= 4` questions total) and a `<= 8` `deep` question cap (`triage.ts`).
+  * Implement `export_spec` (`export-spec.ts`) with strict workspace path containment (blocking `../` traversal, absolute paths, `.git`/`node_modules`, symlink escapes, forbidden filenames, non-`.md` extensions, and unsafe roots), `overwrite` safety, and automatic `- [ ]` verification checklist enforcement.
+* **Exit criteria:** Any prompt across the four verticals, cross-domain combinations, or general catch-all is handled coherently without trivial questions, and verified specifications export safely to `SPEC.md`.
 
-### Phase 5 — Packaging, Distribution & Offline Evals (Python)
-* **Goal:** Zero-friction installation and measurable quality over time.
+### Phase 5 — Packaging, Distribution, Local Pack Extensibility & Offline Evals (Python)
+* **Goal:** Zero-friction installation, project-level Domain Pack customization, and measurable quality over time.
 * **Activities:**
-  * Finalize npm package build runnable via `npx hone-mcp` and document setup for VS Code, Cursor, and Claude Code.
-  * Build `/evals` Python suite with 20–30 real underspecified prompts and automated scoring for question conciseness, relevance, and workspace awareness.
-* **Exit criteria:** Clean single-command install and measured quality baseline across the evaluation dataset.
+  * Finalize npm package build runnable via `npx hone-mcp`, implement non-blocking CLI diagnostic flags (`--version`, `--help`, `--check` to validate Node runtime and bundled/local YAML packs cleanly), and document setup for VS Code, Cursor, and Claude Code.
+  * Support project-local custom Domain Packs in `.hone/packs/*.yaml` validated against `DomainPackSchema` (safely extending or overriding the 5 built-in packs per repository without forking `hone-mcp`).
+  * Build `/evals` Python suite (`25–30` real underspecified single-domain, dual-pack, monorepo, and catch-all prompts) executing deterministically over real MCP `stdio` JSON-RPC (`node ./server/dist/index.js`) with zero external API keys required for baseline scoring of routing accuracy, `quick <= 4` question budget, workspace auto-resolution, checklist presence, and `export_spec` safety.
+* **Exit criteria:** Clean single-command install, validated CLI diagnostics, working `.hone/packs/*.yaml` overrides, and measured quality baseline across the evaluation dataset.
+
+### 8.1 Consolidated Log of Iterative Enhancements (Phases 1–5)
+Beyond the initial baseline design, the following enhancements have been integrated across completed phases or approved for Phase 5:
+* **Phases 1–2 (Applied):** Dual-era (`2025` + `2026-07-28` MRTR) stdio negotiation via `serveStdio`; strict exclusion of URL-only `elicitation: { url: {} }` clients; single-pass `answers`/`skip_questions` anti-loop guard; dual `TextContent` `annotations.audience` + verbatim chat presentation directives; level-1/2 multi-stack detection (`Node/TS`, `React/Next/Vue/Tailwind/shadcn`, `Python/uv/FastAPI/Pytest`, `C/CMake/GTest`, `Rust/Cargo`, `Go`) and unsafe-root/secret privacy guards.
+* **Phase 3 (Applied):** Level-2 monorepo subpackage disambiguation (`focusWorkspaceForDomain`); 20s bounded `WorkspaceContext` TTL caching (`scanner.ts`); graceful Elicitation `cancel` default degradation (`elicitation_cancelled_defaults`); `import.meta.url` pack asset resolution.
+* **Phase 4 (Applied):** Weighted `intent_keywords` vs. `trigger_keywords` scoring (`router.ts`); deduplicated dual-pack composition (`composeDomainPacks` + `secondary_domain`) with balanced `2+2` `quick` question selection and `<= 8` `deep` cap (`triage.ts`); workspace-contained `export_spec` tool (`SPEC.md`) with symlink checks and automatic `- [ ]` review checklist enforcement.
+* **Phase 5 (Approved for Implementation):** Deterministic stdio JSON-RPC Python `/evals` harness (`0` external API keys needed for baseline metrics); CLI diagnostic flags (`--version`, `--help`, `--check`) on `hone-mcp`; project-local `.hone/packs/*.yaml` custom Domain Pack loading.
 
 ---
 
 ## 9. Future Backlog (Living Ideas)
 
-Open parking lot for high-leverage enhancements after the core phases:
+Open parking lot for high-leverage enhancements after Phase 5:
 * **Visual selectors via MCP Apps:** For `ui-ux-design`, render compact layout density or palette previews inline in chat alongside structured options.
-* **Project-local custom Domain Packs:** Allow teams or developers to drop custom YAML packs into `.hone/packs/` (for internal conventions, embedded/firmware, DevOps).
 * **User preference profile:** Persist recurring choices (preferred detail level, coding style, output language) across projects.
 * **Post-review verification (`verify_against_spec`):** Dedicated tool comparing generated code or a git diff against the `SPEC.md` checklist produced upfront.

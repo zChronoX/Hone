@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { getBundledDomainPacks } from "./core/router.js";
 import { registerRefinePrompts } from "./prompts/refine-prompts.js";
+import { registerExportSpecTool } from "./tools/export-spec.js";
 import { registerPingTool } from "./tools/ping.js";
 import { registerRefinePromptTool } from "./tools/refine-prompt.js";
 
@@ -20,6 +21,7 @@ export function createHoneServer(): McpServer {
 
   registerPingTool(server, SERVER_NAME, SERVER_VERSION);
   registerRefinePromptTool(server, packs);
+  registerExportSpecTool(server);
   registerRefinePrompts(server);
 
   return server;

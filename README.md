@@ -6,12 +6,12 @@ Lightweight TypeScript MCP server that turns underspecified prompts into high-pr
 
 See [architecture.md](./architecture.md) for the living architecture document, design decisions (ADRs), and phased roadmap.
 
-**Current status:** Phase 3 (Domain Pack Schema, Spec Synthesizer & First 2 Vertical Packs).
+**Current status:** Phase 4 (Full 5-Pack Ecosystem, Weighted & Dual-Pack Composition, and Safe `SPEC.md` Export).
 
 ## Capabilities
 
-* **Tools:** `ping` (connectivity check), `refine_prompt` (silent workspace discovery with monorepo subpackage disambiguation, YAML Domain Pack routing, 3-stage anti-obvious-question triage, dual-path Elicitation form + stateless conversational fallback, and 5-section spec synthesis across `auto`, `quick`, and `deep` modes).
-* **Domain Packs (`server/packs/`):** `coding-architecture.yaml`, `ui-ux-design.yaml`.
+* **Tools:** `ping` (connectivity check), `refine_prompt` (silent workspace discovery with monorepo subpackage disambiguation, weighted YAML Domain Pack routing + dual-pack composition, 3-stage anti-obvious-question triage with balanced `2+2` quick selection, dual-path Elicitation form + stateless conversational fallback, and 5-section spec synthesis across `auto`, `quick`, and `deep` modes), and `export_spec` (workspace-contained `.md` / `SPEC.md` export with automatic `- [ ]` review checklist enforcement).
+* **Domain Packs (`server/packs/`):** `coding-architecture.yaml`, `ui-ux-design.yaml`, `debug-refactor-review.yaml`, `product-api-spec.yaml`, `general-catchall.yaml`.
 * **Prompts:** `refine-auto`, `refine-quick`, `refine-deep`.
 
 ## Requirements

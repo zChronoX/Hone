@@ -9,6 +9,7 @@ import type {
 import type { WorkspaceAutoResolveKey, WorkspaceContext } from "../schemas/workspace.js";
 
 export const DEFAULT_MAX_QUICK_QUESTIONS = 4;
+export const DEFAULT_MAX_DEEP_QUESTIONS = 8;
 
 export type TriageResolutionStage = "prompt" | "workspace";
 
@@ -44,6 +45,7 @@ export interface TriageEngineParams {
   readonly detected_constraints?: readonly string[] | undefined;
   readonly workspace: WorkspaceContext;
   readonly max_quick_questions?: number | undefined;
+  readonly max_deep_questions?: number | undefined;
 }
 
 const PRIORITY_RANK: Readonly<Record<SlotPriority, number>> = {
@@ -330,11 +332,54 @@ function toClarificationQuestion(slot: TriageSlot): ClarificationQuestion {
   };
 }
 
+function selectQuickQuestionsBalanced(
+  quickCandidates: readonly TriageSlot[],
+  maxQuickQuestions: number,
+): ReadonlySet<string> {
+  const selectedIds = new Set<string>();
+  const originOrder: string[] = [];
+
+  for (const slot of quickCandidates) {
+    if (slot.origin_pack !== undefined && !originOrder.includes(slot.origin_pack)) {
+      originOrder.push(slot.origin_pack);
+    }
+  }
+
+  if (originOrder.length >= 2) {
+    const primaryOrigin = originOrder[0];
+    const secondaryOrigin = originOrder[1];
+    const primaryQuota = Math.ceil(maxQuickQuestions / 2);
+    const secondaryQuota = Math.floor(maxQuickQuestions / 2);
+
+    let primaryPicked = 0;
+    let secondaryPicked = 0;
+
+    for (const slot of quickCandidates) {
+      if (slot.origin_pack === primaryOrigin && primaryPicked < primaryQuota) {
+        selectedIds.add(slot.id);
+        primaryPicked += 1;
+      } else if (slot.origin_pack === secondaryOrigin && secondaryPicked < secondaryQuota) {
+        selectedIds.add(slot.id);
+        secondaryPicked += 1;
+      }
+    }
+  }
+
+  for (const slot of quickCandidates) {
+    if (selectedIds.size >= maxQuickQuestions) {
+      break;
+    }
+    selectedIds.add(slot.id);
+  }
+
+  return selectedIds;
+}
+
 /**
  * Executes the 3-Stage Anti-Obvious-Question Triage Engine:
  * 1. Slot filling from prompt + host pre-extracted facts/constraints.
  * 2. Slot filling from normalized `WorkspaceContext`.
- * 3. High-impact gap ranking, mode capping (`quick` <= 4), and freedom delegation.
+ * 3. High-impact gap ranking, balanced dual-pack mode capping (`quick` <= 4, `deep` <= 8), and freedom delegation.
  */
 export function runTriageEngine(params: TriageEngineParams): TriageResult {
   const {
@@ -346,6 +391,7 @@ export function runTriageEngine(params: TriageEngineParams): TriageResult {
     detected_constraints,
     workspace,
     max_quick_questions = DEFAULT_MAX_QUICK_QUESTIONS,
+    max_deep_questions = DEFAULT_MAX_DEEP_QUESTIONS,
   } = params;
 
   const corpus = buildPromptCorpus(prompt, already_specified_facts, detected_constraints);
@@ -397,11 +443,16 @@ export function runTriageEngine(params: TriageEngineParams): TriageResult {
   }
 
   if (mode === "quick") {
+    const quickRequired = ranked.filter(
+      (slot) => slot.mode_min === "quick" && slot.priority !== "optional",
+    );
+    const selectedIds = selectQuickQuestionsBalanced(quickRequired, max_quick_questions);
+
     for (const slot of ranked) {
       if (slot.mode_min !== "quick") {
         continue;
       }
-      if (slot.priority !== "optional" && openQuestions.length < max_quick_questions) {
+      if (selectedIds.has(slot.id)) {
         openQuestions.push(toClarificationQuestion(slot));
       } else {
         defaultedSlots.push(toDeferredSlot(slot));
@@ -415,7 +466,10 @@ export function runTriageEngine(params: TriageEngineParams): TriageResult {
   }
 
   for (const slot of ranked) {
-    if (slot.priority === "optional" && slot.allow_creative_freedom) {
+    if (
+      (slot.priority === "optional" && slot.allow_creative_freedom) ||
+      openQuestions.length >= max_deep_questions
+    ) {
       defaultedSlots.push(toDeferredSlot(slot));
     } else {
       openQuestions.push(toClarificationQuestion(slot));

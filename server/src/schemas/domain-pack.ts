@@ -39,6 +39,7 @@ export const DomainPackSchema = z
     id: DomainIdSchema,
     name: z.string().trim().min(1),
     description: z.string().trim().min(1),
+    intent_keywords: z.array(z.string().trim().min(1)).optional(),
     trigger_keywords: z.array(z.string().trim().min(1)).min(1),
     workspace_detectors: WorkspaceDetectorsSchema,
     slots: z.tuple([TriageSlotSchema]).rest(TriageSlotSchema),
@@ -80,6 +81,7 @@ export interface DomainPack {
   readonly id: z.infer<typeof DomainIdSchema>;
   readonly name: string;
   readonly description: string;
+  readonly intent_keywords?: readonly string[] | undefined;
   readonly trigger_keywords: readonly string[];
   readonly workspace_detectors: WorkspaceDetectors;
   readonly slots: readonly [TriageSlot, ...TriageSlot[]];

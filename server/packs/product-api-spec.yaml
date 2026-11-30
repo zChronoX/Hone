@@ -1,0 +1,242 @@
+id: product-api-spec
+name: Product & API Contract Specification
+description: Guides HTTP/RPC/event API contracts, data schemas, auth boundaries, versioning, and product requirement specifications ready for backend and frontend implementation.
+intent_keywords:
+  - api
+  - endpoint
+  - openapi
+  - swagger
+  - graphql
+  - grpc
+  - webhook contract
+  - schema
+  - contract
+  - prd
+  - specification
+  - requirements
+  - user story
+trigger_keywords:
+  - rest
+  - http
+  - webhook
+  - multi-tenant
+  - payload
+  - request
+  - response
+  - status code
+  - pagination
+  - rate limit
+  - idempotency
+  - versioning
+  - authorization
+  - rbac
+  - oauth
+  - acceptance criteria
+workspace_detectors:
+  languages:
+    - TypeScript
+    - JavaScript
+    - Python
+    - Go
+  frameworks:
+    - Express
+    - Fastify
+    - NestJS
+    - Next.js
+    - FastAPI
+    - Django
+    - OpenAPI
+  dir_hints:
+    - api
+    - routes
+    - controllers
+    - schemas
+    - openapi
+    - docs
+slots:
+  - id: interface_paradigm
+    label: Interface & Spec Paradigm
+    priority: critical
+    mode_min: quick
+    question: Which contract or specification paradigm is the primary deliverable?
+    default: rest-http-contract
+    allow_creative_freedom: false
+    options:
+      - value: rest-http-contract
+        label: REST / HTTP Resource Contract
+        tradeoff_note: Standard caching, HTTP status semantics, and OpenAPI compatibility; less flexible for arbitrary nested queries.
+        keywords:
+          - rest
+          - http
+          - openapi
+          - swagger
+          - endpoint
+      - value: rpc-or-graphql
+        label: Typed RPC / GraphQL Contract
+        tradeoff_note: Strong client-server codegen or flexible query shaping; requires explicit N+1 and depth governance.
+        keywords:
+          - graphql
+          - grpc
+          - rpc
+          - trpc
+      - value: event-webhook-contract
+        label: Async Event / Webhook Contract
+        tradeoff_note: Decouples producers and consumers cleanly; demands signature verification, retries, and idempotency keys.
+        keywords:
+          - webhook
+          - event
+          - pubsub
+          - async
+          - kafka
+      - value: product-requirements-spec
+        label: Product Requirements (PRD)
+        tradeoff_note: Aligns user workflows, roles, and acceptance criteria before picking transport details.
+        keywords:
+          - prd
+          - requirements
+          - user story
+          - acceptance criteria
+  - id: auth_and_tenancy
+    label: Auth & Tenancy Boundary
+    priority: critical
+    mode_min: quick
+    question: How should callers authenticate and how are tenant or resource permissions enforced?
+    default: scoped-token-rbac
+    allow_creative_freedom: false
+    options:
+      - value: scoped-token-rbac
+        label: Scoped Token + Role/Resource Checks
+        tradeoff_note: Clear least-privilege authorization across multi-user/tenant boundaries; requires claim and ownership validation on every handler.
+        keywords:
+          - rbac
+          - oauth
+          - jwt
+          - multi-tenant
+          - tenant
+      - value: signed-service-auth
+        label: Service-to-Service / Signed Webhook
+        tradeoff_note: Fits backend integrations using HMAC signatures or API keys; requires key rotation and replay protection.
+        keywords:
+          - hmac
+          - signature
+          - api key
+          - service
+      - value: public-read-auth-write
+        label: Public Read / Authenticated Write
+        tradeoff_note: Frictionless public consumption with strict rate limits and authenticated mutations.
+        keywords:
+          - public
+          - read-only
+  - id: compatibility_versioning
+    label: Versioning & Compatibility
+    priority: high
+    mode_min: quick
+    question: How should schema evolution and backward compatibility be governed?
+    default: additive-versioned
+    allow_creative_freedom: false
+    options:
+      - value: additive-versioned
+        label: Additive Changes + Explicit Major Versioning
+        tradeoff_note: Prevents breaking existing consumers; requires deprecation timelines for field removals.
+        keywords:
+          - versioning
+          - v1
+          - backward
+          - deprecation
+      - value: strict-schema-lockstep
+        label: Lockstep Internal Schema Evolution
+        tradeoff_note: Enables faster iteration for first-party monorepo clients deployed alongside the server.
+        keywords:
+          - monorepo
+          - internal
+          - lockstep
+      - value: greenfield-contract
+        label: Greenfield Contract (No Legacy Callers)
+        tradeoff_note: Maximizes clean naming and structure without legacy compatibility shims.
+        keywords:
+          - greenfield
+          - new
+  - id: error_and_validation_model
+    label: Validation & Error Contract
+    priority: high
+    mode_min: quick
+    question: How should request validation, error shapes, and list boundaries be standardized?
+    default: structured-problem-details
+    allow_creative_freedom: true
+    options:
+      - value: structured-problem-details
+        label: Structured Error Envelope + Cursor Pagination
+        tradeoff_note: Predictable machine-readable error codes (`code`, `message`, `details`) and stable pagination under concurrent writes.
+        keywords:
+          - error
+          - pagination
+          - validation
+          - status code
+      - value: lightweight-json-errors
+        label: Minimal JSON Error Contract
+        tradeoff_note: Faster to wire for small internal endpoints; less expressive for field-level form validation.
+        keywords:
+          - minimal
+          - internal
+  - id: reliability_slas
+    label: Reliability & Rate Governance
+    priority: optional
+    mode_min: deep
+    question: Which idempotency, rate-limiting, and SLA guarantees apply?
+    default: idempotent-mutations
+    allow_creative_freedom: true
+    options:
+      - value: idempotent-mutations
+        label: Idempotency Keys + Per-Tenant Rate Limits
+        tradeoff_note: Prevents duplicate writes on network retries and protects upstream stability; adds key-store bookkeeping.
+        keywords:
+          - idempotency
+          - rate limit
+          - retry
+          - quota
+      - value: best-effort-standard
+        label: Standard Request Timeouts Only
+        tradeoff_note: Simpler implementation when writes are naturally idempotent or low-volume.
+        keywords:
+          - timeout
+          - simple
+  - id: target_implementation_stack
+    label: Implementation Runtime
+    priority: high
+    mode_min: deep
+    auto_resolve_from: primary_language
+    question: What runtime or schema tooling should consume or enforce this contract?
+    default: runtime-detected-or-openapi
+    allow_creative_freedom: true
+    options:
+      - value: runtime-detected-or-openapi
+        label: OpenAPI / JSON Schema + Detected Stack
+        tradeoff_note: Language-neutral schema contract easily validated in TypeScript, Python, or Go.
+        keywords:
+          - openapi
+          - json schema
+          - zod
+          - pydantic
+      - value: language-native-only
+        label: Native Language Types Only
+        tradeoff_note: Zero external spec boilerplate; harder to share across polyglot consumers.
+        keywords:
+          - native
+          - types
+output_sections:
+  objective_framing: Frame the specification as an unambiguous contract covering actors, resource schemas, auth boundaries, error semantics, and measurable acceptance criteria.
+  hard_constraint_rules:
+    - Every endpoint, message, or requirement must define explicit input validation rules, auth/authorization checks, and canonical error responses.
+    - Pagination, filtering, and mutation idempotency behavior must be specified for collection and state-changing operations.
+    - Never expose sensitive secrets, internal stack traces, or cross-tenant records in contract responses.
+  freedom_guidance:
+    - Design exact field names, OpenAPI/JSON-Schema annotations, and modular handler decomposition cleanly within the locked contract paradigm and auth boundary.
+    - Propose clear examples of valid requests, invalid requests, and edge-case responses.
+  edge_cases_to_consider:
+    - Duplicate or retried mutation requests, concurrent updates (optimistic locking / ETags), and partial batch failures.
+    - Expired or under-scoped tokens, cross-tenant ID enumeration attempts, and oversized payloads.
+    - Empty collections, cursor expiration, and backward-compatible addition of enum or union variants.
+  review_checklist:
+    - All actors, endpoints/events, request/response schemas, and status/error codes are explicitly enumerated.
+    - Auth, tenant isolation, and input validation boundaries have concrete acceptance criteria.
+    - Contract examples and automated schema/contract tests can be executed directly against the target stack.

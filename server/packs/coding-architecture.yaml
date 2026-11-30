@@ -1,6 +1,17 @@
 id: coding-architecture
 name: Software Engineering & Architecture
 description: Guides backend services, CLI tools, libraries, data pipelines, and system architecture specifications with explicit trade-offs on state, resilience, and verification.
+intent_keywords:
+  - architecture
+  - microservice
+  - database
+  - queue
+  - worker
+  - pipeline
+  - authentication
+  - middleware
+  - cli
+  - library
 trigger_keywords:
   - architecture
   - service
@@ -22,6 +33,7 @@ trigger_keywords:
   - sdk
   - handler
   - endpoint
+  - signature verification
 workspace_detectors:
   languages:
     - TypeScript

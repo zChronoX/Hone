@@ -1,0 +1,230 @@
+id: debug-refactor-review
+name: Debugging, Refactoring & Code Review
+description: Guides root-cause debugging, structural refactoring, and code review specifications with strict invariants, minimal blast radius, and regression safety.
+intent_keywords:
+  - debug
+  - bug
+  - bugfix
+  - fix
+  - crash
+  - error
+  - exception
+  - failing
+  - regression
+  - refactor
+  - cleanup
+  - audit
+  - review
+  - memory leak
+  - race condition
+  - root cause
+trigger_keywords:
+  - investigate
+  - trace
+  - stack trace
+  - flaky
+  - broken
+  - latency
+  - bottleneck
+  - dead code
+  - decouple
+  - simplify
+  - tech debt
+  - PR review
+  - security review
+workspace_detectors:
+  languages:
+    - TypeScript
+    - JavaScript
+    - Python
+    - Go
+    - Rust
+    - Java
+    - C#
+  frameworks:
+    - Vitest
+    - Jest
+    - Pytest
+    - Playwright
+    - ESLint
+  dir_hints:
+    - src
+    - tests
+    - test
+    - __tests__
+slots:
+  - id: task_intent
+    label: Investigation Mode
+    priority: critical
+    mode_min: quick
+    question: Is this primarily root-cause bug fixing, behavior-preserving refactoring, or a structured code review?
+    default: root-cause-bugfix
+    allow_creative_freedom: false
+    options:
+      - value: root-cause-bugfix
+        label: Root-Cause Bug Fix
+        tradeoff_note: Isolates and fixes the underlying defect with a regression test; avoids unrelated edits.
+        keywords:
+          - bug
+          - fix
+          - crash
+          - error
+          - failing
+          - regression
+      - value: behavior-preserving-refactor
+        label: Behavior-Preserving Refactor
+        tradeoff_note: Improves internal structure and clarity while strictly preserving external contracts.
+        keywords:
+          - refactor
+          - cleanup
+          - decouple
+          - simplify
+          - tech debt
+      - value: structured-review
+        label: Structured Code Review
+        tradeoff_note: Produces prioritized findings (correctness, security, maintainability) without mutating files.
+        keywords:
+          - review
+          - audit
+          - PR review
+          - security review
+  - id: reproduction_scope
+    label: Evidence & Reproduction
+    priority: critical
+    mode_min: quick
+    question: What reproduction evidence or failure boundary anchors the work?
+    default: minimal-repro
+    allow_creative_freedom: true
+    options:
+      - value: minimal-repro
+        label: Minimal Reproducible Case First
+        tradeoff_note: Requires writing or pinpointing a deterministic failing check before changing logic.
+        keywords:
+          - reproduce
+          - repro
+          - deterministic
+          - unit test
+      - value: log-and-trace
+        label: Stack Trace & State Inspection
+        tradeoff_note: Traces data flow from logs or error symptoms across call boundaries before patching.
+        keywords:
+          - stack trace
+          - log
+          - trace
+          - exception
+      - value: static-analysis-pass
+        label: Static Code & Contract Inspection
+        tradeoff_note: Audits invariants, types, and edge cases directly when runtime failure data is unavailable.
+        keywords:
+          - static
+          - audit
+          - lint
+          - invariant
+  - id: blast_radius
+    label: Change Blast Radius
+    priority: high
+    mode_min: quick
+    question: How constrained should code changes be relative to surrounding modules?
+    default: minimal-targeted
+    allow_creative_freedom: false
+    options:
+      - value: minimal-targeted
+        label: Minimal Targeted Diff
+        tradeoff_note: Lowest regression risk and fastest review; touches only the directly implicated module.
+        keywords:
+          - minimal
+          - patch
+          - hotfix
+          - targeted
+      - value: module-boundary
+        label: Module-Boundary Cleanup
+        tradeoff_note: Extracts shared helpers or cleans callers within the affected subsystem without cross-repo churn.
+        keywords:
+          - module
+          - helper
+          - subsystem
+      - value: architectural-rework
+        label: Architectural Rework Permitted
+        tradeoff_note: Fixes systemic root causes across layers; higher upfront diff and coordination cost.
+        keywords:
+          - architectural
+          - systemic
+          - redesign
+  - id: regression_verification
+    label: Regression Verification
+    priority: high
+    mode_min: quick
+    auto_resolve_from: test_runner
+    question: How must fixes or refactors prove existing behavior stays intact?
+    default: failing-then-passing-test
+    allow_creative_freedom: false
+    options:
+      - value: failing-then-passing-test
+        label: Failing-First Regression Test
+        tradeoff_note: Proves the defect existed and stays fixed permanently in CI.
+        keywords:
+          - regression
+          - tdd
+          - test
+      - value: existing-suite-and-checks
+        label: Existing Suite + Static Checks
+        tradeoff_note: Relies on existing test suite, typecheck, and linter; faster when reproduction is environmental.
+        keywords:
+          - typecheck
+          - lint
+          - suite
+      - value: benchmark-or-profile
+        label: Before/After Profile or Benchmark
+        tradeoff_note: Quantifies latency, memory, or allocation gains; best for performance defects and leaks.
+        keywords:
+          - latency
+          - memory leak
+          - bottleneck
+          - benchmark
+  - id: compatibility_invariant
+    label: Compatibility Invariants
+    priority: high
+    mode_min: deep
+    question: Which public behaviors, schemas, or side effects must remain backward-compatible?
+    default: preserve-public-contracts
+    allow_creative_freedom: false
+    options:
+      - value: preserve-public-contracts
+        label: Preserve Public APIs & Schemas
+        tradeoff_note: Zero breaking changes for callers or stored state; internal refactoring only.
+        keywords:
+          - backward
+          - contract
+          - public api
+          - preserve
+      - value: allow-internal-contract-cleanup
+        label: Allow Internal Interface Cleanup
+        tradeoff_note: Permits updating internal types and call sites inside the repository atomically.
+        keywords:
+          - internal
+          - interface
+          - signature
+      - value: breaking-fix-with-migration
+        label: Breaking Fix With Migration Notes
+        tradeoff_note: Fixes flawed public semantics cleanly; requires explicit migration guidance.
+        keywords:
+          - breaking
+          - migration
+          - deprecate
+output_sections:
+  objective_framing: Frame the task around verifiable root-cause diagnosis, explicit invariants, and bounded change scope before editing implementation code.
+  hard_constraint_rules:
+    - Do not mask symptoms with silent catches, broad fallbacks, or weakened assertions; identify and resolve the root cause or document exact findings.
+    - Keep diffs scoped to the agreed blast radius and preserve unrelated comments, formatting, and public contracts unless explicitly authorized.
+    - Every bug fix must include a verification case covering the failing condition and boundary inputs.
+  freedom_guidance:
+    - Simplify local control flow and extract pure helpers inside the touched boundary where it clarifies the root cause without expanding blast radius.
+    - Recommend follow-up structural improvements separately rather than bundling unrelated cleanups into a targeted fix.
+  edge_cases_to_consider:
+    - Null, empty, boundary, concurrent, or out-of-order inputs that originally triggered or resemble the failure mode.
+    - Partial failure states, resource cleanup on exceptions, and stale caches across retries.
+    - Caller assumptions or downstream integrations that might depend on buggy legacy behavior.
+  review_checklist:
+    - Root cause or refactoring rationale is clearly evidenced rather than inferred from guesses.
+    - Existing tests, typecheck, and linter pass alongside at least one targeted regression check for the fixed condition.
+    - Diff respects the requested blast radius with zero masked errors or disabled checks.

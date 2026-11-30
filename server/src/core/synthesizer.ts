@@ -17,6 +17,7 @@ export interface SynthesizeSpecParams {
   readonly mode: OperatingMode;
   readonly resolution_source: ResolutionSource;
   readonly pack: DomainPack;
+  readonly secondary_pack?: DomainPack | null | undefined;
   readonly matched_by: RouteMatchReason;
   readonly workspace: WorkspaceContext;
   readonly already_specified_facts: readonly string[] | undefined;
@@ -37,6 +38,7 @@ export function synthesizeSpecification(params: SynthesizeSpecParams): string {
     mode,
     resolution_source,
     pack,
+    secondary_pack,
     matched_by,
     workspace,
     already_specified_facts,
@@ -49,10 +51,14 @@ export function synthesizeSpecification(params: SynthesizeSpecParams): string {
 
   const slotLookup = new Map(pack.slots.map((slot) => [slot.id, slot]));
   const workspaceLabel = workspace.resolved_path ?? "unavailable";
+  const domainSummary =
+    secondary_pack !== undefined && secondary_pack !== null && secondary_pack.id !== pack.id
+      ? `${pack.name} (\`${pack.id}\`) + ${secondary_pack.name} (\`${secondary_pack.id}\`, routed via \`${matched_by}\`)`
+      : `${pack.name} (\`${pack.id}\`, routed via \`${matched_by}\`)`;
 
   const contextLines: string[] = [
     `- **Raw Prompt:** ${prompt}`,
-    `- **Selected Domain Pack:** ${pack.name} (\`${pack.id}\`, routed via \`${matched_by}\`)`,
+    `- **Selected Domain Pack:** ${domainSummary}`,
     `- **Domain Framing:** ${pack.output_sections.objective_framing}`,
     `- **Operating Mode:** \`${mode}\` (resolved via \`${resolution_source}\`)`,
     `- **Workspace Path:** \`${workspaceLabel}\` (status: \`${workspace.status}\`, source: \`${workspace.resolution_source}\`)`,

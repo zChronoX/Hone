@@ -3,14 +3,20 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { type DomainPack, DomainPackSchema } from "../schemas/domain-pack.js";
-import type { DomainId } from "../schemas/tool-inputs.js";
-import type { SubpackageProfile, WorkspaceContext } from "../schemas/workspace.js";
+import type { DomainId, TriageSlot } from "../schemas/tool-inputs.js";
+import type {
+  SubpackageProfile,
+  WorkspaceAutoResolveKey,
+  WorkspaceContext,
+} from "../schemas/workspace.js";
 import { formatWorkspaceSummaryFacts } from "./scanner.js";
 
 export type RouteMatchReason = "host_hint" | "keyword_routing" | "workspace_signal" | "fallback";
 
 export interface DomainRouteResult {
   readonly pack: DomainPack;
+  readonly primary_pack: DomainPack;
+  readonly secondary_pack: DomainPack | null;
   readonly matched_by: RouteMatchReason;
   readonly matched_keywords: readonly string[];
   readonly focused_workspace: WorkspaceContext;
@@ -20,6 +26,7 @@ export interface RouteDomainPackParams {
   readonly packs?: ReadonlyMap<DomainId, DomainPack> | undefined;
   readonly prompt: string;
   readonly detected_domain?: DomainId | undefined;
+  readonly secondary_domain?: DomainId | undefined;
   readonly already_specified_facts?: readonly string[] | undefined;
   readonly detected_constraints?: readonly string[] | undefined;
   readonly workspace: WorkspaceContext;
@@ -94,6 +101,7 @@ export function loadDomainPacksFromDir(
       id: validated.data.id,
       name: validated.data.name,
       description: validated.data.description,
+      intent_keywords: validated.data.intent_keywords,
       trigger_keywords: validated.data.trigger_keywords,
       workspace_detectors: {
         languages: validated.data.workspace_detectors.languages,
@@ -230,8 +238,181 @@ export function focusWorkspaceForDomain(
   };
 }
 
-function collectMatchedKeywords(corpus: string, keywords: readonly string[]): string[] {
+function collectMatchedKeywords(
+  corpus: string,
+  keywords: readonly string[] | undefined,
+): string[] {
+  if (keywords === undefined || keywords.length === 0) {
+    return [];
+  }
   return keywords.filter((keyword) => containsTermBoundarySafe(corpus, keyword));
+}
+
+function dedupeOrderedStrings(items: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of items) {
+    const normalized = item.trim().toLowerCase();
+    if (normalized.length > 0 && !seen.has(normalized)) {
+      seen.add(normalized);
+      result.push(item);
+    }
+  }
+  return result;
+}
+
+function mergeOptionalLists(
+  primary: readonly string[] | undefined,
+  secondary: readonly string[] | undefined,
+): readonly string[] | undefined {
+  const merged = dedupeOrderedStrings([...(primary ?? []), ...(secondary ?? [])]);
+  return merged.length > 0 ? merged : undefined;
+}
+
+function tagSlotsWithPack(pack: DomainPack): [TriageSlot, ...TriageSlot[]] {
+  const [first, ...rest] = pack.slots;
+  return [
+    { ...first, origin_pack: pack.id },
+    ...rest.map((slot): TriageSlot => ({ ...slot, origin_pack: pack.id })),
+  ];
+}
+
+/**
+ * Composes a primary and secondary Domain Pack into one effective pack while tagging
+ * slot origins and deduplicating colliding slot IDs, auto-resolve keys, and output guidance.
+ */
+export function composeDomainPacks(primary: DomainPack, secondary: DomainPack): DomainPack {
+  const primarySlots = tagSlotsWithPack(primary);
+  if (primary.id === secondary.id) {
+    return {
+      ...primary,
+      slots: primarySlots,
+    };
+  }
+
+  const seenSlotIds = new Set(primarySlots.map((slot) => slot.id));
+  const seenAutoResolveKeys = new Set<WorkspaceAutoResolveKey>(
+    primarySlots
+      .map((slot) => slot.auto_resolve_from)
+      .filter((key): key is WorkspaceAutoResolveKey => key !== undefined),
+  );
+
+  const secondarySlots: TriageSlot[] = [];
+  for (const slot of secondary.slots) {
+    if (seenSlotIds.has(slot.id)) {
+      continue;
+    }
+    if (slot.auto_resolve_from !== undefined && seenAutoResolveKeys.has(slot.auto_resolve_from)) {
+      continue;
+    }
+    seenSlotIds.add(slot.id);
+    if (slot.auto_resolve_from !== undefined) {
+      seenAutoResolveKeys.add(slot.auto_resolve_from);
+    }
+    secondarySlots.push({ ...slot, origin_pack: secondary.id });
+  }
+
+  const [firstPrimary, ...restPrimary] = primarySlots;
+  const combinedSlots: [TriageSlot, ...TriageSlot[]] = [
+    firstPrimary,
+    ...restPrimary,
+    ...secondarySlots,
+  ];
+
+  const mergedIntentKeywords = mergeOptionalLists(primary.intent_keywords, secondary.intent_keywords);
+  const mergedTriggers = dedupeOrderedStrings([
+    ...primary.trigger_keywords,
+    ...secondary.trigger_keywords,
+  ]);
+
+  return {
+    id: primary.id,
+    name: primary.name,
+    description: `${primary.description} Composed with ${secondary.name}.`,
+    intent_keywords: mergedIntentKeywords,
+    trigger_keywords: mergedTriggers.length > 0 ? mergedTriggers : primary.trigger_keywords,
+    workspace_detectors: {
+      languages: mergeOptionalLists(
+        primary.workspace_detectors.languages,
+        secondary.workspace_detectors.languages,
+      ),
+      frameworks: mergeOptionalLists(
+        primary.workspace_detectors.frameworks,
+        secondary.workspace_detectors.frameworks,
+      ),
+      ui_styling: mergeOptionalLists(
+        primary.workspace_detectors.ui_styling,
+        secondary.workspace_detectors.ui_styling,
+      ),
+      dir_hints: mergeOptionalLists(
+        primary.workspace_detectors.dir_hints,
+        secondary.workspace_detectors.dir_hints,
+      ),
+    },
+    slots: combinedSlots,
+    output_sections: {
+      objective_framing: `${primary.output_sections.objective_framing} Complemented by ${secondary.name}: ${secondary.output_sections.objective_framing}`,
+      hard_constraint_rules: dedupeOrderedStrings([
+        ...primary.output_sections.hard_constraint_rules,
+        ...secondary.output_sections.hard_constraint_rules,
+      ]).slice(0, 6),
+      freedom_guidance: dedupeOrderedStrings([
+        ...primary.output_sections.freedom_guidance,
+        ...secondary.output_sections.freedom_guidance,
+      ]).slice(0, 5),
+      edge_cases_to_consider: dedupeOrderedStrings([
+        ...primary.output_sections.edge_cases_to_consider,
+        ...secondary.output_sections.edge_cases_to_consider,
+      ]).slice(0, 6),
+      review_checklist: dedupeOrderedStrings([
+        ...primary.output_sections.review_checklist,
+        ...secondary.output_sections.review_checklist,
+      ]).slice(0, 6),
+    },
+  };
+}
+
+interface ScoredDomainPack {
+  readonly pack: DomainPack;
+  readonly score: number;
+  readonly matchedKeywords: readonly string[];
+}
+
+function scorePack(
+  pack: DomainPack,
+  corpus: string,
+  workspace: WorkspaceContext,
+): ScoredDomainPack {
+  const matchedIntent = collectMatchedKeywords(corpus, pack.intent_keywords);
+  const intentLower = new Set(matchedIntent.map((keyword) => keyword.toLowerCase()));
+  const matchedTriggers = collectMatchedKeywords(corpus, pack.trigger_keywords).filter(
+    (keyword) => !intentLower.has(keyword.toLowerCase()),
+  );
+
+  let score = 0;
+  for (const keyword of matchedIntent) {
+    score += keyword.includes(" ") ? 5 : 4;
+  }
+  for (const keyword of matchedTriggers) {
+    score += keyword.includes(" ") ? 3 : 2;
+  }
+
+  const matchedKeywords = [...matchedIntent, ...matchedTriggers];
+  if (matchedKeywords.length > 0) {
+    const stylingHits = countIntersection(
+      workspace.ui_styling,
+      pack.workspace_detectors.ui_styling,
+    );
+    const frameworkHits = countIntersection(
+      workspace.frameworks,
+      pack.workspace_detectors.frameworks,
+    );
+    if (stylingHits > 0 || frameworkHits > 0) {
+      score += 1;
+    }
+  }
+
+  return { pack, score, matchedKeywords };
 }
 
 function selectFallbackPack(packs: ReadonlyMap<DomainId, DomainPack>): DomainPack {
@@ -251,8 +432,9 @@ function selectFallbackPack(packs: ReadonlyMap<DomainId, DomainPack>): DomainPac
 }
 
 /**
- * Selects the best-matching Domain Pack from host hints, trigger keywords, and workspace signals,
- * and narrows monorepo `WorkspaceContext` to the subpackage aligned with that domain.
+ * Selects the best-matching Domain Pack(s) via host hints, weighted keyword routing
+ * (`intent_keywords` + `trigger_keywords` + workspace alignment), or `general-catchall`
+ * fallback, and narrows monorepo `WorkspaceContext` to the primary domain subpackage.
  */
 export function routeDomainPack(params: RouteDomainPackParams): DomainRouteResult {
   const packs = params.packs ?? getBundledDomainPacks();
@@ -262,64 +444,104 @@ export function routeDomainPack(params: RouteDomainPackParams): DomainRouteResul
     ...(params.detected_constraints ?? []),
   ].join("\n");
 
+  const verticalScored = [...packs.values()]
+    .filter((pack) => pack.id !== "general-catchall")
+    .map((pack) => scorePack(pack, corpus, params.workspace))
+    .sort((a, b) => b.score - a.score);
+
   if (params.detected_domain !== undefined) {
-    const hintedPack = packs.get(params.detected_domain);
-    if (hintedPack !== undefined) {
+    const hintedPrimary = packs.get(params.detected_domain);
+    if (hintedPrimary !== undefined) {
+      const explicitSecondary =
+        params.secondary_domain !== undefined && params.secondary_domain !== hintedPrimary.id
+          ? (packs.get(params.secondary_domain) ?? null)
+          : null;
+
+      const primaryScored = scorePack(hintedPrimary, corpus, params.workspace);
+      const autoRunnerUp =
+        explicitSecondary === null && params.secondary_domain === undefined
+          ? verticalScored.find(
+              (candidate) =>
+                candidate.pack.id !== hintedPrimary.id &&
+                candidate.score >= 5 &&
+                primaryScored.score > 0 &&
+                candidate.score >= primaryScored.score * 0.5,
+            )
+          : undefined;
+
+      const secondaryPack = explicitSecondary ?? autoRunnerUp?.pack ?? null;
+      const effectivePack =
+        secondaryPack !== null
+          ? composeDomainPacks(hintedPrimary, secondaryPack)
+          : { ...hintedPrimary, slots: tagSlotsWithPack(hintedPrimary) };
+
       return {
-        pack: hintedPack,
+        pack: effectivePack,
+        primary_pack: hintedPrimary,
+        secondary_pack: secondaryPack,
         matched_by: "host_hint",
-        matched_keywords: collectMatchedKeywords(corpus, hintedPack.trigger_keywords),
-        focused_workspace: focusWorkspaceForDomain(params.workspace, hintedPack, corpus),
+        matched_keywords: primaryScored.matchedKeywords,
+        focused_workspace: focusWorkspaceForDomain(params.workspace, hintedPrimary, corpus),
       };
     }
   }
 
-  let bestPack: DomainPack | null = null;
-  let bestScore = 0;
-  let bestKeywords: string[] = [];
+  const top = verticalScored[0];
+  if (top !== undefined && top.score > 0) {
+    const explicitSecondary =
+      params.secondary_domain !== undefined && params.secondary_domain !== top.pack.id
+        ? (packs.get(params.secondary_domain) ?? null)
+        : null;
 
-  for (const pack of packs.values()) {
-    const matchedKeywords = collectMatchedKeywords(corpus, pack.trigger_keywords);
-    let score = 0;
-    for (const keyword of matchedKeywords) {
-      score += keyword.includes(" ") ? 3 : 2;
-    }
+    const runnerUp = verticalScored[1];
+    const autoSecondary =
+      explicitSecondary === null &&
+      runnerUp !== undefined &&
+      runnerUp.score >= 5 &&
+      runnerUp.score >= top.score * 0.5
+        ? runnerUp.pack
+        : null;
 
-    if (matchedKeywords.length > 0) {
-      const stylingHits = countIntersection(
-        params.workspace.ui_styling,
-        pack.workspace_detectors.ui_styling,
-      );
-      const frameworkHits = countIntersection(
-        params.workspace.frameworks,
-        pack.workspace_detectors.frameworks,
-      );
-      if (stylingHits > 0 || frameworkHits > 0) {
-        score += 1;
-      }
-    }
+    const secondaryPack = explicitSecondary ?? autoSecondary;
+    const effectivePack =
+      secondaryPack !== null
+        ? composeDomainPacks(top.pack, secondaryPack)
+        : { ...top.pack, slots: tagSlotsWithPack(top.pack) };
 
-    if (score > bestScore) {
-      bestScore = score;
-      bestPack = pack;
-      bestKeywords = matchedKeywords;
-    }
-  }
+    const matchedKeywords =
+      secondaryPack !== null
+        ? dedupeOrderedStrings([
+            ...top.matchedKeywords,
+            ...scorePack(secondaryPack, corpus, params.workspace).matchedKeywords,
+          ])
+        : top.matchedKeywords;
 
-  if (bestPack !== null && bestScore > 0) {
     return {
-      pack: bestPack,
+      pack: effectivePack,
+      primary_pack: top.pack,
+      secondary_pack: secondaryPack,
       matched_by: "keyword_routing",
-      matched_keywords: bestKeywords,
-      focused_workspace: focusWorkspaceForDomain(params.workspace, bestPack, corpus),
+      matched_keywords: matchedKeywords,
+      focused_workspace: focusWorkspaceForDomain(params.workspace, top.pack, corpus),
     };
   }
 
   const fallbackPack = selectFallbackPack(packs);
+  const fallbackSecondary =
+    params.secondary_domain !== undefined && params.secondary_domain !== fallbackPack.id
+      ? (packs.get(params.secondary_domain) ?? null)
+      : null;
+  const effectiveFallback =
+    fallbackSecondary !== null
+      ? composeDomainPacks(fallbackPack, fallbackSecondary)
+      : { ...fallbackPack, slots: tagSlotsWithPack(fallbackPack) };
+
   return {
-    pack: fallbackPack,
+    pack: effectiveFallback,
+    primary_pack: fallbackPack,
+    secondary_pack: fallbackSecondary,
     matched_by: "fallback",
-    matched_keywords: [],
+    matched_keywords: scorePack(fallbackPack, corpus, params.workspace).matchedKeywords,
     focused_workspace: focusWorkspaceForDomain(params.workspace, fallbackPack, corpus),
   };
 }

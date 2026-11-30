@@ -1,6 +1,17 @@
 id: ui-ux-design
 name: UI/UX & Frontend Design
 description: Guides web and app interface specifications with clear visual hierarchy, responsive behavior, accessibility standards, boundary states, and intentional creative latitude.
+intent_keywords:
+  - dashboard
+  - modal
+  - sidebar
+  - responsive
+  - dark mode
+  - design system
+  - wireframe
+  - form
+  - layout
+  - accessibility
 trigger_keywords:
   - ui
   - ux

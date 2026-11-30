@@ -93,12 +93,14 @@ export const TriageSlotSchema = ClarificationQuestionSchema.extend({
   auto_resolve_from: WorkspaceAutoResolveKeySchema.optional(),
   relevant_domains: z.array(DomainIdSchema).optional(),
   relevant_keywords: z.array(z.string().trim().min(1)).optional(),
+  origin_pack: DomainIdSchema.optional(),
 });
 
 export interface TriageSlot extends ClarificationQuestion {
   readonly auto_resolve_from?: WorkspaceAutoResolveKey | undefined;
   readonly relevant_domains?: readonly DomainId[] | undefined;
   readonly relevant_keywords?: readonly string[] | undefined;
+  readonly origin_pack?: DomainId | undefined;
 }
 
 /**
@@ -134,6 +136,9 @@ export const RefinePromptInputSchema = z.object({
     .describe("Optional path to the active project workspace."),
   detected_domain: DomainIdSchema.optional().describe(
     "Optional domain hint pre-classified by the host LLM.",
+  ),
+  secondary_domain: DomainIdSchema.optional().describe(
+    "Optional secondary domain hint for dual-pack composition on cross-domain prompts.",
   ),
   already_specified_facts: z
     .array(z.string().trim().min(1))
@@ -183,3 +188,31 @@ export const RefinePromptSlashArgsSchema = z.object({
     .optional()
     .describe("Optional path to the active project workspace."),
 });
+
+export const ExportSpecInputSchema = z.object({
+  specification_markdown: z
+    .string()
+    .trim()
+    .min(1)
+    .describe("Final Markdown specification content to export into the workspace."),
+  workspace_path: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Optional workspace root directory where the specification file should be written."),
+  output_path: z
+    .string()
+    .trim()
+    .min(1)
+    .default("SPEC.md")
+    .describe(
+      "Relative workspace path for the exported Markdown file (defaults to 'SPEC.md'; must stay inside the workspace and use .md).",
+    ),
+  overwrite: z
+    .boolean()
+    .default(true)
+    .describe("Whether to overwrite the target file if it already exists."),
+});
+
+export type ExportSpecInput = z.infer<typeof ExportSpecInputSchema>;

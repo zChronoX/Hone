@@ -50,15 +50,19 @@ describe("Hone MCP server tools and slash-prompts (in-memory transport)", () => 
     await server.close();
   });
 
-  it("registers ping and refine_prompt tools with schemas", async () => {
+  it("registers export_spec, ping, and refine_prompt tools with schemas", async () => {
     const result = await client.listTools();
     const names = result.tools.map((tool) => tool.name).sort();
 
-    expect(names).toEqual(["ping", "refine_prompt"]);
+    expect(names).toEqual(["export_spec", "ping", "refine_prompt"]);
 
     const refineTool = result.tools.find((tool) => tool.name === "refine_prompt");
     expect(refineTool?.description).toBeTruthy();
     expect(refineTool?.inputSchema).toBeDefined();
+
+    const exportTool = result.tools.find((tool) => tool.name === "export_spec");
+    expect(exportTool?.description).toBeTruthy();
+    expect(exportTool?.inputSchema).toBeDefined();
   });
 
   it("registers refine-auto, refine-quick, and refine-deep slash-prompts", async () => {
