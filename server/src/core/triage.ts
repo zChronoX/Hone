@@ -1,0 +1,398 @@
+import type {
+  ClarificationOption,
+  ClarificationQuestion,
+  DomainId,
+  OperatingMode,
+  SlotPriority,
+  TriageSlot,
+} from "../schemas/tool-inputs.js";
+import type { WorkspaceAutoResolveKey, WorkspaceContext } from "../schemas/workspace.js";
+
+export const DEFAULT_MAX_QUICK_QUESTIONS = 4;
+
+export type TriageResolutionStage = "prompt" | "workspace";
+
+export interface AutoResolvedSlot {
+  readonly id: string;
+  readonly label: string;
+  readonly resolved_value: string;
+  readonly stage: TriageResolutionStage;
+  readonly reason: string;
+}
+
+export interface DeferredFreedomSlot {
+  readonly id: string;
+  readonly label: string;
+  readonly default_value: string;
+  readonly default_label: string;
+  readonly tradeoff_note: string;
+  readonly delegated_to_freedom: boolean;
+}
+
+export interface TriageResult {
+  readonly auto_resolved: readonly AutoResolvedSlot[];
+  readonly open_questions: readonly ClarificationQuestion[];
+  readonly defaulted_slots: readonly DeferredFreedomSlot[];
+}
+
+export interface TriageEngineParams {
+  readonly slots: readonly TriageSlot[];
+  readonly mode: OperatingMode;
+  readonly prompt: string;
+  readonly detected_domain?: DomainId | undefined;
+  readonly already_specified_facts?: readonly string[] | undefined;
+  readonly detected_constraints?: readonly string[] | undefined;
+  readonly workspace: WorkspaceContext;
+  readonly max_quick_questions?: number | undefined;
+}
+
+const PRIORITY_RANK: Readonly<Record<SlotPriority, number>> = {
+  critical: 0,
+  high: 1,
+  optional: 2,
+};
+
+const STACK_MENTION_PATTERNS: readonly (readonly [RegExp, string])[] = [
+  [/\btypescript\b/i, "TypeScript"],
+  [/\bjavascript\b|\bnode\.?js\b/i, "JavaScript / Node.js"],
+  [/\bpython\b|\bfastapi\b|\bdjango\b|\bflask\b/i, "Python"],
+  [/\brust\b|\bcargo\b|\baxum\b|\btokio\b/i, "Rust"],
+  [/\bgolang\b|\b(?:in|using|with)\s+go\b|\bgo\s+(?:service|api|cli|module)\b/i, "Go"],
+  [/\bc\+\+\b|\bcmake\b|\b(?:in|using|ansi)\s+c\b/i, "C / C++"],
+  [/\bnext\.?js\b/i, "Next.js"],
+  [/\breact\b/i, "React"],
+  [/\bvue(?:\.?js)?\b/i, "Vue"],
+  [/\bsvelte(?:kit)?\b/i, "Svelte"],
+  [/\bangular\b/i, "Angular"],
+];
+
+const UI_STYLING_MENTION_PATTERNS: readonly (readonly [RegExp, string])[] = [
+  [/\btailwind(?:\s*css)?\b/i, "Tailwind CSS"],
+  [/\bshadcn(?:\/ui)?\b/i, "shadcn/ui"],
+  [/\bmaterial\s*ui\b|\bmui\b/i, "Material UI"],
+  [/\bchakra\s*ui\b/i, "Chakra UI"],
+  [/\bcss\s*modules\b/i, "CSS Modules"],
+  [/\bstyled-components\b/i, "styled-components"],
+];
+
+const TEST_RUNNER_MENTION_PATTERNS: readonly (readonly [RegExp, string])[] = [
+  [/\bvitest\b/i, "Vitest"],
+  [/\bjest\b/i, "Jest"],
+  [/\bpytest\b/i, "Pytest"],
+  [/\bplaywright\b/i, "Playwright"],
+  [/\bcypress\b/i, "Cypress"],
+  [/\bgoogletest\b|\bgtest\b|\bctest\b/i, "CTest / GoogleTest"],
+];
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function containsTermBoundarySafe(corpus: string, term: string): boolean {
+  const trimmed = term.trim();
+  if (trimmed.length === 0) {
+    return false;
+  }
+  const escaped = escapeRegExp(trimmed);
+  const pattern = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, "i");
+  return pattern.test(corpus);
+}
+
+function buildPromptCorpus(
+  prompt: string,
+  facts: readonly string[] | undefined,
+  constraints: readonly string[] | undefined,
+): string {
+  return [prompt, ...(facts ?? []), ...(constraints ?? [])].join("\n");
+}
+
+function isSlotRelevant(
+  slot: TriageSlot,
+  detectedDomain: DomainId | undefined,
+  corpus: string,
+  workspace: WorkspaceContext,
+): boolean {
+  const hasDomainFilter =
+    slot.relevant_domains !== undefined && slot.relevant_domains.length > 0;
+  const hasKeywordFilter =
+    slot.relevant_keywords !== undefined && slot.relevant_keywords.length > 0;
+
+  if (!hasDomainFilter && !hasKeywordFilter) {
+    return true;
+  }
+
+  if (
+    hasDomainFilter &&
+    detectedDomain !== undefined &&
+    slot.relevant_domains?.includes(detectedDomain) === true
+  ) {
+    return true;
+  }
+
+  if (
+    hasKeywordFilter &&
+    slot.relevant_keywords?.some((keyword) => containsTermBoundarySafe(corpus, keyword)) === true
+  ) {
+    return true;
+  }
+
+  if (
+    slot.auto_resolve_from === "ui_styling" &&
+    workspace.ui_styling.length > 0 &&
+    containsTermBoundarySafe(corpus, "ui")
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+function matchPatternList(
+  corpus: string,
+  patterns: readonly (readonly [RegExp, string])[],
+): string | null {
+  const matches: string[] = [];
+  for (const [pattern, label] of patterns) {
+    if (pattern.test(corpus) && !matches.includes(label)) {
+      matches.push(label);
+    }
+  }
+  return matches.length > 0 ? matches.join(", ") : null;
+}
+
+function tryResolveFromPrompt(slot: TriageSlot, corpus: string): AutoResolvedSlot | null {
+  if (slot.auto_resolve_from === "primary_language" || slot.auto_resolve_from === "frameworks") {
+    const stackMatch = matchPatternList(corpus, STACK_MENTION_PATTERNS);
+    if (stackMatch !== null) {
+      return {
+        id: slot.id,
+        label: slot.label,
+        resolved_value: stackMatch,
+        stage: "prompt",
+        reason: "Explicitly specified in prompt or pre-extracted facts.",
+      };
+    }
+  }
+
+  if (slot.auto_resolve_from === "ui_styling") {
+    const stylingMatch = matchPatternList(corpus, UI_STYLING_MENTION_PATTERNS);
+    if (stylingMatch !== null) {
+      return {
+        id: slot.id,
+        label: slot.label,
+        resolved_value: stylingMatch,
+        stage: "prompt",
+        reason: "UI styling system specified in prompt or pre-extracted facts.",
+      };
+    }
+  }
+
+  if (slot.auto_resolve_from === "test_runner") {
+    const runnerMatch = matchPatternList(corpus, TEST_RUNNER_MENTION_PATTERNS);
+    if (runnerMatch !== null) {
+      return {
+        id: slot.id,
+        label: slot.label,
+        resolved_value: runnerMatch,
+        stage: "prompt",
+        reason: "Test runner specified in prompt or pre-extracted facts.",
+      };
+    }
+  }
+
+  for (const option of slot.options) {
+    const terms = [option.value, option.label, ...(option.keywords ?? [])];
+    if (terms.some((term) => term.length >= 4 && containsTermBoundarySafe(corpus, term))) {
+      return {
+        id: slot.id,
+        label: slot.label,
+        resolved_value: `${option.label} (${option.value})`,
+        stage: "prompt",
+        reason: "Matched explicit choice keyword in prompt or constraints.",
+      };
+    }
+  }
+
+  return null;
+}
+
+function resolveKeyFromWorkspace(
+  workspace: WorkspaceContext,
+  key: WorkspaceAutoResolveKey,
+): string | null {
+  switch (key) {
+    case "primary_language": {
+      if (workspace.primary_language === null) {
+        return null;
+      }
+      if (workspace.frameworks.length > 0) {
+        return `${workspace.primary_language} (${workspace.frameworks.join(", ")})`;
+      }
+      return workspace.primary_language;
+    }
+    case "runtime":
+      return workspace.runtime;
+    case "package_manager":
+      return workspace.package_manager;
+    case "frameworks":
+      return workspace.frameworks.length > 0 ? workspace.frameworks.join(", ") : null;
+    case "ui_styling":
+      return workspace.ui_styling.length > 0 ? workspace.ui_styling.join(", ") : null;
+    case "test_runner":
+      return workspace.test_runner;
+    case "build_system":
+      return workspace.build_system;
+    case "linters_formatters":
+      return workspace.linters_formatters.length > 0
+        ? workspace.linters_formatters.join(", ")
+        : null;
+  }
+}
+
+function tryResolveFromWorkspace(
+  slot: TriageSlot,
+  workspace: WorkspaceContext,
+): AutoResolvedSlot | null {
+  if (slot.auto_resolve_from === undefined) {
+    return null;
+  }
+  const value = resolveKeyFromWorkspace(workspace, slot.auto_resolve_from);
+  if (value === null) {
+    return null;
+  }
+  return {
+    id: slot.id,
+    label: slot.label,
+    resolved_value: value,
+    stage: "workspace",
+    reason: `Detected from workspace (${slot.auto_resolve_from}).`,
+  };
+}
+
+function resolveDefaultOption(slot: TriageSlot): ClarificationOption {
+  return slot.options.find((opt) => opt.value === slot.default) ?? slot.options[0];
+}
+
+function toDeferredSlot(slot: TriageSlot): DeferredFreedomSlot {
+  const option = resolveDefaultOption(slot);
+  return {
+    id: slot.id,
+    label: slot.label,
+    default_value: option.value,
+    default_label: option.label,
+    tradeoff_note: option.tradeoff_note,
+    delegated_to_freedom: slot.allow_creative_freedom,
+  };
+}
+
+function toClarificationQuestion(slot: TriageSlot): ClarificationQuestion {
+  return {
+    id: slot.id,
+    label: slot.label,
+    priority: slot.priority,
+    mode_min: slot.mode_min,
+    question: slot.question,
+    options: slot.options,
+    default: slot.default,
+    allow_creative_freedom: slot.allow_creative_freedom,
+  };
+}
+
+/**
+ * Executes the 3-Stage Anti-Obvious-Question Triage Engine:
+ * 1. Slot filling from prompt + host pre-extracted facts/constraints.
+ * 2. Slot filling from normalized `WorkspaceContext`.
+ * 3. High-impact gap ranking, mode capping (`quick` <= 4), and freedom delegation.
+ */
+export function runTriageEngine(params: TriageEngineParams): TriageResult {
+  const {
+    slots,
+    mode,
+    prompt,
+    detected_domain,
+    already_specified_facts,
+    detected_constraints,
+    workspace,
+    max_quick_questions = DEFAULT_MAX_QUICK_QUESTIONS,
+  } = params;
+
+  const corpus = buildPromptCorpus(prompt, already_specified_facts, detected_constraints);
+  const autoResolved: AutoResolvedSlot[] = [];
+  const unresolved: TriageSlot[] = [];
+
+  for (const slot of slots) {
+    if (!isSlotRelevant(slot, detected_domain, corpus, workspace)) {
+      continue;
+    }
+
+    const fromPrompt = tryResolveFromPrompt(slot, corpus);
+    if (fromPrompt !== null) {
+      autoResolved.push(fromPrompt);
+      continue;
+    }
+
+    const fromWorkspace = tryResolveFromWorkspace(slot, workspace);
+    if (fromWorkspace !== null) {
+      autoResolved.push(fromWorkspace);
+      continue;
+    }
+
+    unresolved.push(slot);
+  }
+
+  const ranked = unresolved
+    .map((slot, index) => ({ slot, index }))
+    .sort((a, b) => {
+      const rankDiff = PRIORITY_RANK[a.slot.priority] - PRIORITY_RANK[b.slot.priority];
+      return rankDiff !== 0 ? rankDiff : a.index - b.index;
+    })
+    .map((entry) => entry.slot);
+
+  const openQuestions: ClarificationQuestion[] = [];
+  const defaultedSlots: DeferredFreedomSlot[] = [];
+
+  if (mode === "auto") {
+    for (const slot of ranked) {
+      if (slot.mode_min === "quick") {
+        defaultedSlots.push(toDeferredSlot(slot));
+      }
+    }
+    return {
+      auto_resolved: autoResolved,
+      open_questions: openQuestions,
+      defaulted_slots: defaultedSlots,
+    };
+  }
+
+  if (mode === "quick") {
+    for (const slot of ranked) {
+      if (slot.mode_min !== "quick") {
+        continue;
+      }
+      if (slot.priority !== "optional" && openQuestions.length < max_quick_questions) {
+        openQuestions.push(toClarificationQuestion(slot));
+      } else {
+        defaultedSlots.push(toDeferredSlot(slot));
+      }
+    }
+    return {
+      auto_resolved: autoResolved,
+      open_questions: openQuestions,
+      defaulted_slots: defaultedSlots,
+    };
+  }
+
+  for (const slot of ranked) {
+    if (slot.priority === "optional" && slot.allow_creative_freedom) {
+      defaultedSlots.push(toDeferredSlot(slot));
+    } else {
+      openQuestions.push(toClarificationQuestion(slot));
+    }
+  }
+
+  return {
+    auto_resolved: autoResolved,
+    open_questions: openQuestions,
+    defaulted_slots: defaultedSlots,
+  };
+}

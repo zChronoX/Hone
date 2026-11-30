@@ -1,6 +1,6 @@
 # Hone (`hone-mcp`) — Architecture Document
 
-> **Document status:** v1.2 (Living Document — Phase 1 Complete)  
+> **Document status:** v1.3 (Living Document — Phase 2 Complete)  
 > **Purpose:** Define the vision, technical decisions, system architecture, known limitations, and incremental roadmap for **Hone**, an MCP server dedicated to turning underspecified prompts into high-precision technical and design specifications.  
 > **Repository policy:** All repository documentation, code, comments, logs, configuration, and commit messages are written in clean, professional English, with zero emojis anywhere in source files, comments, or runtime logs.
 
@@ -69,6 +69,7 @@ The server exposes a coherent entry point (health check tool `ping`, primary too
 * Exposes the primary `refine_prompt` tool (alongside `ping` for connectivity checks and Phase 4 `export_spec` for writing `SPEC.md`).
 * Exposes slash-prompts (`refine-auto`, `refine-quick`, `refine-deep`) for single-command invocation in chat.
 * Accepts the raw prompt, chosen operating mode, optional workspace path, host-pre-extracted metadata, and optional fallback `answers`.
+* Returns resolved specifications as dual `TextContent` blocks (`annotations.audience: ["user", "assistant"]` on the `# Hone Refined Specification` Markdown body plus an `["assistant"]` presentation directive) so agent-mode hosts render the full specification verbatim in chat rather than collapsing it into a tool-output summary.
 
 ### 4.2 Domain Router & Pack Loader
 * Loads and validates bundled Domain Packs against Zod schemas at startup (resolving `packs/` via `import.meta.url`).
@@ -207,12 +208,13 @@ Each phase produces a verifiable deliverable before moving on. Newly discovered 
   * Register the three slash-prompts (`refine-auto`, `refine-quick`, `refine-deep`) and switch stdio entry point to `serveStdio`.
 * **Exit criteria:** Native Elicitation form renders in VS Code with multiple-choice options and free-text notes; when Elicitation is disabled or cancelled, conversational fallback completes the cycle cleanly without looping.
 
-### Phase 2 — Workspace Context Discovery & Triage Engine
+### Phase 2 — Workspace Context Discovery & Triage Engine `[Completed]`
 * **Goal:** Eliminate obvious questions by inspecting the actual project.
 * **Activities:**
-  * Implement `scanner.ts` with workspace resolution chain, safe allowlist, size limits, and stack/framework/UI/build detection.
-  * Implement `triage.ts` (3 stages: prompt facts + workspace facts + high-impact gap filter).
-  * Unit test against sample fixtures (React/Tailwind app, Python project, C/CMake project, empty folder).
+  * Implement `workspace.ts` + `scanner.ts` with deterministic workspace resolution chain, unsafe-root/home-dir guards, strict manifest allowlist, size/depth limits (levels 1-2), and multi-stack detection (Node/TS/JS, React/Next/Vue/Tailwind/shadcn, Python/uv/FastAPI/Pytest, C/CMake/GTest, Rust/Cargo, Go).
+  * Implement `triage.ts` (3 stages: prompt/pre-extracted slot filling + workspace slot filling + priority ranking, `quick` <= 4 cap, and freedom-space delegation).
+  * Wire scanner, triage, and verbatim chat-presentation directives (`annotations.audience` + tool/prompt guidance) into `refine_prompt` and slash-prompts.
+  * Unit test against sample fixtures (React/Tailwind/TS app, Python `pyproject.toml`, C/CMake, level-2 monorepo, empty folder, and `.env`/unsafe-root privacy guards).
 * **Exit criteria:** On an existing project, triage closes stack slots automatically and narrows questions strictly to high-impact gaps.
 
 ### Phase 3 — Domain Pack Schema, Spec Synthesizer & First 2 Vertical Packs

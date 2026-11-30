@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { type WorkspaceAutoResolveKey, WorkspaceAutoResolveKeySchema } from "./workspace.js";
 
 /**
  * Supported refinement depth modes for Hone.
@@ -49,9 +50,15 @@ export const ClarificationOptionSchema = z.object({
   value: z.string().trim().min(1),
   label: z.string().trim().min(1),
   tradeoff_note: z.string().trim().min(1),
+  keywords: z.array(z.string().trim().min(1)).optional(),
 });
 
-export type ClarificationOption = z.infer<typeof ClarificationOptionSchema>;
+export interface ClarificationOption {
+  readonly value: string;
+  readonly label: string;
+  readonly tradeoff_note: string;
+  readonly keywords?: readonly string[] | undefined;
+}
 
 /**
  * Strongly typed clarification question definition consumed by the Interaction Adapter.
@@ -79,6 +86,22 @@ export interface ClarificationQuestion {
 }
 
 /**
+ * Triage-aware slot extending a clarification question with workspace auto-resolution
+ * and topic-relevance metadata.
+ */
+export const TriageSlotSchema = ClarificationQuestionSchema.extend({
+  auto_resolve_from: WorkspaceAutoResolveKeySchema.optional(),
+  relevant_domains: z.array(DomainIdSchema).optional(),
+  relevant_keywords: z.array(z.string().trim().min(1)).optional(),
+});
+
+export interface TriageSlot extends ClarificationQuestion {
+  readonly auto_resolve_from?: WorkspaceAutoResolveKey | undefined;
+  readonly relevant_domains?: readonly DomainId[] | undefined;
+  readonly relevant_keywords?: readonly string[] | undefined;
+}
+
+/**
  * Input schema for the `ping` connectivity verification tool.
  */
 export const PingInputSchema = z.object({
@@ -92,7 +115,7 @@ export const PingInputSchema = z.object({
 });
 
 /**
- * Full Phase 1 input schema for the primary `refine_prompt` tool.
+ * Full input schema for the primary `refine_prompt` tool.
  */
 export const RefinePromptInputSchema = z.object({
   prompt: z

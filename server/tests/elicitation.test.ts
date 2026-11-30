@@ -1,17 +1,25 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BOOTSTRAP_TRIAGE_SLOTS } from "../src/core/bootstrap-slots.js";
 import {
   CUSTOM_NOTES_FIELD,
   buildElicitationFormSchema,
   supportsFormElicitation,
 } from "../src/core/elicitation.js";
-import { selectPhase1Questions } from "../src/core/phase1-skeleton.js";
+import { runTriageEngine } from "../src/core/triage.js";
 import { createHoneServer } from "../src/server.js";
 
 interface TextContentItem {
   type: string;
   text: string;
+  annotations?: {
+    audience?: string[];
+    priority?: number;
+  };
 }
 
 function extractText(content: unknown): string {
@@ -31,6 +39,11 @@ function extractJson(content: unknown): Record<string, unknown> {
 
 describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
   const cleanups: (() => Promise<void>)[] = [];
+  let emptyWorkspaceDir: string;
+
+  beforeEach(async () => {
+    emptyWorkspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "hone-elicit-empty-"));
+  });
 
   afterEach(async () => {
     while (cleanups.length > 0) {
@@ -39,6 +52,7 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
         await cleanup();
       }
     }
+    await fs.rm(emptyWorkspaceDir, { recursive: true, force: true });
   });
 
   async function connectPair(
@@ -70,17 +84,42 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
   });
 
   it("builds flat SEP-1330 requestedSchema with optional custom_notes excluded from required", () => {
-    const quickQuestions = selectPhase1Questions("quick");
-    const schema = buildElicitationFormSchema(quickQuestions);
+    const triage = runTriageEngine({
+      slots: BOOTSTRAP_TRIAGE_SLOTS,
+      mode: "quick",
+      prompt: "Build an internal service",
+      workspace: {
+        resolved_path: emptyWorkspaceDir,
+        resolution_source: "explicit_arg",
+        status: "empty",
+        rejection_reason: null,
+        project_name: null,
+        languages: [],
+        primary_language: null,
+        runtime: null,
+        package_manager: null,
+        frameworks: [],
+        ui_styling: [],
+        test_runner: null,
+        build_system: null,
+        linters_formatters: [],
+        top_level_dirs: [],
+        scanned_manifests: [],
+        summary_facts: [],
+      },
+    });
+    const schema = buildElicitationFormSchema(triage.open_questions);
 
     expect(schema.type).toBe("object");
     expect(Object.keys(schema.properties)).toEqual([
+      "target_stack",
       "delivery_scope",
       "architecture_posture",
       "verification_depth",
       CUSTOM_NOTES_FIELD,
     ]);
     expect(schema.required).toEqual([
+      "target_stack",
       "delivery_scope",
       "architecture_posture",
       "verification_depth",
@@ -114,6 +153,7 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
       arguments: {
         prompt: "Add rate limiting middleware",
         mode: "auto",
+        workspace_path: emptyWorkspaceDir,
       },
     });
 
@@ -139,11 +179,12 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
       return {
         action: "accept",
         content: {
+          target_stack: "typescript-node",
           delivery_scope: "production-complete",
           architecture_posture: "extensible-plugin",
           verification_depth: "unit-and-integration",
+          test_toolchain: "existing-workspace-runner",
           error_boundary_policy: "fail-loud-typed",
-          output_deliverable: "stepwise-plan-first",
           custom_notes: "Must support keyboard navigation",
         },
       };
@@ -154,6 +195,7 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
       arguments: {
         prompt: "Build a SaaS billing dashboard",
         mode: "quick",
+        workspace_path: emptyWorkspaceDir,
         already_specified_facts: ["Multi-tenant SaaS"],
         detected_constraints: ["Zero downtime migration"],
       },
@@ -171,14 +213,15 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
       arguments: {
         prompt: "Design multi-region event pipeline",
         mode: "deep",
+        workspace_path: emptyWorkspaceDir,
       },
     });
     expect(deepResult.isError).toBeFalsy();
     const deepMarkdown = extractText(deepResult.content);
-    expect(deepMarkdown).toContain("Step-by-Step Implementation Plan First");
+    expect(deepMarkdown).toContain("Fail Loudly with Typed Errors");
 
     expect(capturedModes).toEqual(["form", "form"]);
-    expect(capturedPropertyCounts).toEqual([4, 6]);
+    expect(capturedPropertyCounts).toEqual([5, 7]);
   });
 
   it("transitions to needs_clarification fallback when elicitation is declined or cancelled", async () => {
@@ -195,6 +238,7 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
       arguments: {
         prompt: "Build an admin panel",
         mode: "quick",
+        workspace_path: emptyWorkspaceDir,
       },
     });
     expect(declinedResult.isError).toBeFalsy();
@@ -212,6 +256,7 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
       arguments: {
         prompt: "Build an admin panel",
         mode: "deep",
+        workspace_path: emptyWorkspaceDir,
       },
     });
     expect(cancelledResult.isError).toBeFalsy();
@@ -219,7 +264,7 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
     expect(cancelledJson["status"]).toBe("needs_clarification");
     expect(cancelledJson["reason"]).toBe("elicitation_cancelled");
     expect(cancelledJson["mode"]).toBe("deep");
-    expect((cancelledJson["questions"] as unknown[]).length).toBe(5);
+    expect((cancelledJson["questions"] as unknown[]).length).toBe(6);
   });
 
   it("executes Path B conversational fallback when client lacks form elicitation", async () => {
@@ -230,19 +275,21 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
       arguments: {
         prompt: "Build a notification service",
         mode: "quick",
+        workspace_path: emptyWorkspaceDir,
       },
     });
     expect(turn1.isError).toBeFalsy();
     const turn1Json = extractJson(turn1.content);
     expect(turn1Json["status"]).toBe("needs_clarification");
     expect(turn1Json["reason"]).toBe("elicitation_unsupported");
-    expect((turn1Json["questions"] as unknown[]).length).toBe(3);
+    expect((turn1Json["questions"] as unknown[]).length).toBe(4);
 
     const turn2 = await client.callTool({
       name: "refine_prompt",
       arguments: {
         prompt: "Build a notification service",
         mode: "quick",
+        workspace_path: emptyWorkspaceDir,
         answers: {
           delivery_scope: "prototype-spike",
         },
@@ -255,6 +302,12 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
     expect(turn2Markdown).toContain("Prototype / Spike");
     expect(turn2Markdown).toContain("Keep dependencies minimal");
     expect(turn2Markdown).toContain("## 4. Intentional Freedom Spaces");
+
+    const blocks = turn2.content as TextContentItem[];
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]?.annotations?.audience).toEqual(["user", "assistant"]);
+    expect(blocks[1]?.annotations?.audience).toEqual(["assistant"]);
+    expect(blocks[1]?.text).toContain("HOST PRESENTATION DIRECTIVE");
   });
 
   it("treats URL-only elicitation clients as form-unsupported and enforces anti-loop guard", async () => {
@@ -267,6 +320,7 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
       arguments: {
         prompt: "Refactor auth module",
         mode: "quick",
+        workspace_path: emptyWorkspaceDir,
       },
     });
     expect(extractJson(firstTurn.content)["reason"]).toBe("elicitation_unsupported");
@@ -276,6 +330,7 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
       arguments: {
         prompt: "Refactor auth module",
         mode: "quick",
+        workspace_path: emptyWorkspaceDir,
         answers: {},
       },
     });
@@ -287,6 +342,7 @@ describe("Dual-Path Interaction Adapter (Elicitation + Fallback)", () => {
       arguments: {
         prompt: "Refactor auth module",
         mode: "deep",
+        workspace_path: emptyWorkspaceDir,
         skip_questions: true,
       },
     });

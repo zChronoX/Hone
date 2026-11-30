@@ -310,20 +310,20 @@ export function runInteractionAdapter(params: InteractionAdapterParams): Interac
     params;
   const suppliedNotes = normalizeOptionalText(custom_notes);
 
-  if (questions.length === 0) {
-    return {
-      kind: "resolved",
-      resolution_source: "no_open_questions",
-      decisions: [],
-      custom_notes: suppliedNotes,
-    };
-  }
-
   if (mode === "auto") {
     return {
       kind: "resolved",
       resolution_source: "auto_mode",
       decisions: resolveDecisionsMap(questions, answers, "fallback_answer", true),
+      custom_notes: suppliedNotes,
+    };
+  }
+
+  if (questions.length === 0) {
+    return {
+      kind: "resolved",
+      resolution_source: "no_open_questions",
+      decisions: [],
       custom_notes: suppliedNotes,
     };
   }

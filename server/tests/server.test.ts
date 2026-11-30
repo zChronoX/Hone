@@ -9,6 +9,10 @@ import { SERVER_NAME, SERVER_VERSION, createHoneServer } from "../src/server.js"
 interface TextContentItem {
   type: string;
   text: string;
+  annotations?: {
+    audience?: string[];
+    priority?: number;
+  };
 }
 
 function extractFirstText(content: unknown): string {
@@ -124,20 +128,29 @@ describe("Hone MCP server tools and slash-prompts (in-memory transport)", () => 
     });
   });
 
-  it("synthesizes a 5-section specification immediately in auto mode", async () => {
+  it("synthesizes a 5-section specification immediately in auto mode with workspace detection and chat presentation annotations", async () => {
+    const currentDir = path.dirname(fileURLToPath(import.meta.url));
+    const honeServerDir = path.resolve(currentDir, "..");
+
     const result = await client.callTool({
       name: "refine_prompt",
       arguments: {
-        prompt: "Build an analytics dashboard",
+        prompt: "Add structured audit logging to tool handlers",
         mode: "auto",
-        workspace_path: "/tmp/demo-workspace",
-        detected_domain: "ui-ux-design",
-        already_specified_facts: ["React web client"],
-        detected_constraints: ["Must meet WCAG AA contrast"],
+        workspace_path: honeServerDir,
+        detected_domain: "coding-architecture",
+        already_specified_facts: ["Stdio MCP transport"],
+        detected_constraints: ["Write logs exclusively to stderr"],
       },
     });
 
     expect(result.isError).toBeFalsy();
+    const blocks = result.content as TextContentItem[];
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]?.annotations?.audience).toEqual(["user", "assistant"]);
+    expect(blocks[1]?.annotations?.audience).toEqual(["assistant"]);
+    expect(blocks[1]?.text).toContain("HOST PRESENTATION DIRECTIVE");
+
     const markdown = extractFirstText(result.content);
     expect(markdown).toContain("## 1. Objective & Detected Context");
     expect(markdown).toContain("## 2. Hard Constraints");
@@ -145,9 +158,10 @@ describe("Hone MCP server tools and slash-prompts (in-memory transport)", () => 
     expect(markdown).toContain("## 4. Intentional Freedom Spaces");
     expect(markdown).toContain("## 5. Edge Cases, Acceptance Criteria & Review Checklist");
     expect(markdown).toContain("`auto_mode`");
-    expect(markdown).toContain("/tmp/demo-workspace");
-    expect(markdown).toContain("React web client");
-    expect(markdown).toContain("Must meet WCAG AA contrast");
+    expect(markdown).toContain("TypeScript");
+    expect(markdown).toContain("Vitest");
+    expect(markdown).toContain("Stdio MCP transport");
+    expect(markdown).toContain("Write logs exclusively to stderr");
   });
 
   it("rejects empty or whitespace-only prompts in refine_prompt", async () => {
