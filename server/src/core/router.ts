@@ -63,6 +63,51 @@ function containsTermBoundarySafe(corpus: string, term: string): boolean {
   return pattern.test(corpus);
 }
 
+export const LOCAL_PACKS_DIR_SEGMENTS = [".hone", "packs"] as const;
+export const MAX_LOCAL_PACK_FILES = 20;
+export const MAX_LOCAL_PACK_BYTES = 128 * 1024;
+
+export interface WorkspacePacksResolution {
+  readonly packs: ReadonlyMap<DomainId, DomainPack>;
+  readonly local_pack_ids: readonly DomainId[];
+  readonly warnings: readonly string[];
+}
+
+export interface ResolveLocalPacksOptions {
+  readonly strict?: boolean | undefined;
+}
+
+/**
+ * Parses and validates a single YAML Domain Pack string using `DomainPackSchema`.
+ */
+export function parseDomainPackYaml(rawContent: string, sourceLabel: string): DomainPack {
+  const parsedYaml: unknown = parseYaml(rawContent);
+  const validated = DomainPackSchema.safeParse(parsedYaml);
+
+  if (!validated.success) {
+    const issues = validated.error.issues
+      .map((issue) => `${issue.path.join(".") || "<root>"}: ${issue.message}`)
+      .join("; ");
+    throw new Error(`Invalid Domain Pack '${sourceLabel}': ${issues}`);
+  }
+
+  return {
+    id: validated.data.id,
+    name: validated.data.name,
+    description: validated.data.description,
+    intent_keywords: validated.data.intent_keywords,
+    trigger_keywords: validated.data.trigger_keywords,
+    workspace_detectors: {
+      languages: validated.data.workspace_detectors.languages,
+      frameworks: validated.data.workspace_detectors.frameworks,
+      ui_styling: validated.data.workspace_detectors.ui_styling,
+      dir_hints: validated.data.workspace_detectors.dir_hints,
+    },
+    slots: validated.data.slots,
+    output_sections: validated.data.output_sections,
+  };
+}
+
 /**
  * Loads and validates all YAML Domain Packs in the specified directory using `DomainPackSchema`.
  */
@@ -87,31 +132,7 @@ export function loadDomainPacksFromDir(
   for (const entry of entries) {
     const filePath = path.join(packsDir, entry.name);
     const rawContent = fs.readFileSync(filePath, "utf8");
-    const parsedYaml: unknown = parseYaml(rawContent);
-    const validated = DomainPackSchema.safeParse(parsedYaml);
-
-    if (!validated.success) {
-      const issues = validated.error.issues
-        .map((issue) => `${issue.path.join(".") || "<root>"}: ${issue.message}`)
-        .join("; ");
-      throw new Error(`Invalid Domain Pack '${entry.name}': ${issues}`);
-    }
-
-    const pack: DomainPack = {
-      id: validated.data.id,
-      name: validated.data.name,
-      description: validated.data.description,
-      intent_keywords: validated.data.intent_keywords,
-      trigger_keywords: validated.data.trigger_keywords,
-      workspace_detectors: {
-        languages: validated.data.workspace_detectors.languages,
-        frameworks: validated.data.workspace_detectors.frameworks,
-        ui_styling: validated.data.workspace_detectors.ui_styling,
-        dir_hints: validated.data.workspace_detectors.dir_hints,
-      },
-      slots: validated.data.slots,
-      output_sections: validated.data.output_sections,
-    };
+    const pack = parseDomainPackYaml(rawContent, entry.name);
 
     if (packs.has(pack.id)) {
       throw new Error(`Duplicate Domain Pack ID '${pack.id}' in '${entry.name}'.`);
@@ -121,6 +142,142 @@ export function loadDomainPacksFromDir(
   }
 
   return packs;
+}
+
+function isContainedInsideRoot(realRoot: string, realTarget: string): boolean {
+  const relative = path.relative(realRoot, realTarget);
+  return (
+    relative.length > 0 &&
+    !relative.startsWith("..") &&
+    relative !== ".." &&
+    !path.isAbsolute(relative)
+  );
+}
+
+/**
+ * Merges optional project-local `.hone/packs/*.yaml` packs onto `basePacks` for a validated
+ * workspace root. Local packs may override built-in IDs or register new custom domain IDs.
+ */
+export function resolveWorkspaceDomainPacks(
+  basePacks: ReadonlyMap<DomainId, DomainPack>,
+  workspaceRoot: string | null | undefined,
+  options?: ResolveLocalPacksOptions,
+): WorkspacePacksResolution {
+  const strict = options?.strict ?? false;
+  if (workspaceRoot === null || workspaceRoot === undefined || workspaceRoot.trim().length === 0) {
+    return { packs: basePacks, local_pack_ids: [], warnings: [] };
+  }
+
+  const localPacksDir = path.join(workspaceRoot, ...LOCAL_PACKS_DIR_SEGMENTS);
+  if (!fs.existsSync(localPacksDir)) {
+    return { packs: basePacks, local_pack_ids: [], warnings: [] };
+  }
+
+  const warnings: string[] = [];
+  const handleFailure = (message: string): void => {
+    if (strict) {
+      throw new Error(message);
+    }
+    warnings.push(message);
+    console.error(`[hone-mcp] ${message}`);
+  };
+
+  let realRoot: string;
+  let realPacksDir: string;
+  try {
+    realRoot = fs.realpathSync(workspaceRoot);
+    realPacksDir = fs.realpathSync(localPacksDir);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    handleFailure(`Unable to inspect local packs directory '${localPacksDir}': ${detail}`);
+    return { packs: basePacks, local_pack_ids: [], warnings };
+  }
+
+  if (!isContainedInsideRoot(realRoot, realPacksDir)) {
+    handleFailure(
+      `Local packs directory '${localPacksDir}' escapes workspace root and was ignored.`,
+    );
+    return { packs: basePacks, local_pack_ids: [], warnings };
+  }
+
+  let dirStat: fs.Stats;
+  try {
+    dirStat = fs.statSync(realPacksDir);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    handleFailure(`Unable to stat local packs directory '${localPacksDir}': ${detail}`);
+    return { packs: basePacks, local_pack_ids: [], warnings };
+  }
+
+  if (!dirStat.isDirectory()) {
+    return { packs: basePacks, local_pack_ids: [], warnings };
+  }
+
+  const yamlNames = fs
+    .readdirSync(realPacksDir)
+    .filter((name) => name.toLowerCase().endsWith(".yaml") || name.toLowerCase().endsWith(".yml"))
+    .sort((a, b) => a.localeCompare(b));
+
+  if (yamlNames.length === 0) {
+    return { packs: basePacks, local_pack_ids: [], warnings };
+  }
+
+  if (yamlNames.length > MAX_LOCAL_PACK_FILES) {
+    handleFailure(
+      `Found ${yamlNames.length} local packs in '.hone/packs'; only the first ${MAX_LOCAL_PACK_FILES} files will be loaded.`,
+    );
+  }
+
+  const merged = new Map<DomainId, DomainPack>(basePacks);
+  const localPackIds: DomainId[] = [];
+  const seenLocalIds = new Set<string>();
+
+  for (const fileName of yamlNames.slice(0, MAX_LOCAL_PACK_FILES)) {
+    const filePath = path.join(realPacksDir, fileName);
+    try {
+      const realFilePath = fs.realpathSync(filePath);
+      if (!isContainedInsideRoot(realRoot, realFilePath)) {
+        handleFailure(
+          `Local Domain Pack '.hone/packs/${fileName}' escapes workspace root via symlink and was skipped.`,
+        );
+        continue;
+      }
+
+      const fileStat = fs.statSync(realFilePath);
+      if (!fileStat.isFile()) {
+        continue;
+      }
+      if (fileStat.size > MAX_LOCAL_PACK_BYTES) {
+        handleFailure(
+          `Local Domain Pack '.hone/packs/${fileName}' exceeds ${MAX_LOCAL_PACK_BYTES} bytes and was skipped.`,
+        );
+        continue;
+      }
+
+      const rawContent = fs.readFileSync(realFilePath, "utf8");
+      const pack = parseDomainPackYaml(rawContent, `.hone/packs/${fileName}`);
+
+      if (seenLocalIds.has(pack.id)) {
+        handleFailure(
+          `Duplicate local Domain Pack ID '${pack.id}' in '.hone/packs/${fileName}'.`,
+        );
+        continue;
+      }
+
+      seenLocalIds.add(pack.id);
+      merged.set(pack.id, pack);
+      localPackIds.push(pack.id);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      handleFailure(detail);
+    }
+  }
+
+  return {
+    packs: localPackIds.length > 0 ? merged : basePacks,
+    local_pack_ids: localPackIds,
+    warnings,
+  };
 }
 
 /**

@@ -3,6 +3,20 @@
   "version": "0.1.0",
   "description": "Lightweight local MCP server that transforms underspecified prompts into structured technical and design specifications.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zChronoX/Hone.git",
+    "directory": "server"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "prompt-engineering",
+    "specification",
+    "elicitation",
+    "vscode",
+    "copilot"
+  ],
   "type": "module",
   "engines": {
     "node": ">=22.19.0"
@@ -17,6 +31,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "dev": "tsx src/index.ts",
     "start": "node dist/index.js",

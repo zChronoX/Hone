@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { runInteractionAdapter } from "../core/elicitation.js";
-import { routeDomainPack } from "../core/router.js";
+import { resolveWorkspaceDomainPacks, routeDomainPack } from "../core/router.js";
 import { scanWorkspace } from "../core/scanner.js";
 import { synthesizeSpecification } from "../core/synthesizer.js";
 import { runTriageEngine } from "../core/triage.js";
@@ -28,9 +28,14 @@ export function registerRefinePromptTool(
     },
     async (input, ctx) => {
       const scannedWorkspace = await scanWorkspace(input.workspace_path);
+      const safeWorkspaceRoot =
+        scannedWorkspace.status === "scanned" || scannedWorkspace.status === "empty"
+          ? scannedWorkspace.resolved_path
+          : null;
+      const effectivePacks = resolveWorkspaceDomainPacks(packs, safeWorkspaceRoot).packs;
 
       const route = routeDomainPack({
-        packs,
+        packs: effectivePacks,
         prompt: input.prompt,
         detected_domain: input.detected_domain,
         secondary_domain: input.secondary_domain,

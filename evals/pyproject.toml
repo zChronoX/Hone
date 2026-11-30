@@ -1,0 +1,6 @@
+[project]
+name = "hone-evals"
+version = "0.1.0"
+description = "Offline zero-API-key stdio MCP evaluation harness for Hone."
+requires-python = ">=3.11"
+dependencies = []

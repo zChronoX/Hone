@@ -21,9 +21,18 @@ export const DOMAIN_IDS = [
   "general-catchall",
 ] as const;
 
-export const DomainIdSchema = z.enum(DOMAIN_IDS);
+export type BuiltinDomainId = (typeof DOMAIN_IDS)[number];
 
-export type DomainId = z.infer<typeof DomainIdSchema>;
+export const CustomDomainIdSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(64)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Domain ID must be lowercase kebab-case.");
+
+export const DomainIdSchema = z.union([z.enum(DOMAIN_IDS), CustomDomainIdSchema]);
+
+export type DomainId = BuiltinDomainId | (string & {});
 
 /**
  * Priority tiers used when ranking unresolved clarification slots.

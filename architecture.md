@@ -1,6 +1,6 @@
 # Hone (`hone-mcp`) — Architecture Document
 
-> **Document status:** v1.5 (Living Document — Phase 4 Complete)  
+> **Document status:** v1.6 (Living Document — Phases 0–5 Complete)  
 > **Purpose:** Define the vision, technical decisions, system architecture, known limitations, and incremental roadmap for **Hone**, an MCP server dedicated to turning underspecified prompts into high-precision technical and design specifications.  
 > **Repository policy:** All repository documentation, code, comments, logs, configuration, and commit messages are written in clean, professional English, with zero emojis anywhere in source files, comments, or runtime logs.
 
@@ -70,10 +70,10 @@ The server exposes a coherent entry point (health check tool `ping`, primary too
 * Accepts the raw prompt, chosen operating mode, optional workspace path, host-pre-extracted metadata (including `detected_domain` and `secondary_domain` hints), and optional fallback `answers`.
 * Exposes slash-prompts (`refine-auto`, `refine-quick`, `refine-deep`) for single-command invocation in chat.
 * Returns resolved specifications as dual `TextContent` blocks (`annotations.audience: ["user", "assistant"]` on the `# Hone Refined Specification` Markdown body plus an `["assistant"]` presentation directive) so agent-mode hosts render the full specification verbatim in chat rather than collapsing it into a tool-output summary.
-* Plans CLI diagnostic flags (`--version`, `--help`, `--check`) on the `hone-mcp` entry point in Phase 5 so terminal users can inspect package metadata, Node compatibility, and YAML pack health without opening a stdio session.
+* Exposes CLI diagnostic flags (`--version`, `--help`, `--check`) on the `hone-mcp` entry point so terminal users can inspect package metadata, Node compatibility, and YAML pack health without opening a stdio session.
 
 ### 4.2 Domain Router & Pack Loader
-* Loads and validates bundled Domain Packs against Zod v4 schemas (`domain-pack.ts`) at startup, resolving `server/packs/*.yaml` relative to `import.meta.url` so both local builds and `npx hone-mcp` runs locate assets reliably. Phase 5 adds support for optional project-local custom packs in `.hone/packs/*.yaml` validated with the same `DomainPackSchema`.
+* Loads and validates bundled Domain Packs against Zod v4 schemas (`domain-pack.ts`) at startup, resolving `server/packs/*.yaml` relative to `import.meta.url` so both local builds and `npx hone-mcp` runs locate assets reliably. Also loads optional project-local custom packs in `.hone/packs/*.yaml` validated with the same `DomainPackSchema`, allowing teams to extend or override built-in packs per repository.
 * Classifies requests using weighted keyword scoring (`intent_keywords` weighted `+4` single-word / `+5` multi-word vs. non-duplicate `trigger_keywords` `+2`/`+3`, plus a `+1` workspace detector alignment bonus) or honors explicit host hints (`detected_domain`), keeping `general-catchall` strictly as a fallback when no vertical pack matches (or when explicitly hinted).
 * In multi-stack monorepos, narrows `WorkspaceContext` (`focusWorkspaceForDomain`) onto the level-2 subpackage (`frontend/`, `server/`, etc.) best aligned with the routed primary domain and prompt mentions.
 * Implements deduplicated **Dual-Pack Composition** (`composeDomainPacks`): triggered explicitly via `secondary_domain` or automatically when a strong secondary vertical scores `runnerUp.score >= 5 && runnerUp.score >= top.score * 0.5`. Composition tags each slot with `origin_pack`, deduplicates colliding slot IDs and shared `auto_resolve_from` keys, and merges bounded `output_sections` rules, guidance, edge cases, and checklists cleanly.
@@ -244,20 +244,20 @@ Each phase produces a verifiable deliverable before moving on. Newly discovered 
   * Implement `export_spec` (`export-spec.ts`) with strict workspace path containment (blocking `../` traversal, absolute paths, `.git`/`node_modules`, symlink escapes, forbidden filenames, non-`.md` extensions, and unsafe roots), `overwrite` safety, and automatic `- [ ]` verification checklist enforcement.
 * **Exit criteria:** Any prompt across the four verticals, cross-domain combinations, or general catch-all is handled coherently without trivial questions, and verified specifications export safely to `SPEC.md`.
 
-### Phase 5 — Packaging, Distribution, Local Pack Extensibility & Offline Evals (Python)
+### Phase 5 — Packaging, Distribution, Local Pack Extensibility & Offline Evals (Python) `[Completed]`
 * **Goal:** Zero-friction installation, project-level Domain Pack customization, and measurable quality over time.
 * **Activities:**
   * Finalize npm package build runnable via `npx hone-mcp`, implement non-blocking CLI diagnostic flags (`--version`, `--help`, `--check` to validate Node runtime and bundled/local YAML packs cleanly), and document setup for VS Code, Cursor, and Claude Code.
   * Support project-local custom Domain Packs in `.hone/packs/*.yaml` validated against `DomainPackSchema` (safely extending or overriding the 5 built-in packs per repository without forking `hone-mcp`).
-  * Build `/evals` Python suite (`25–30` real underspecified single-domain, dual-pack, monorepo, and catch-all prompts) executing deterministically over real MCP `stdio` JSON-RPC (`node ./server/dist/index.js`) with zero external API keys required for baseline scoring of routing accuracy, `quick <= 4` question budget, workspace auto-resolution, checklist presence, and `export_spec` safety.
+  * Build `/evals` Python suite (`28` real underspecified single-domain, dual-pack, monorepo, and local custom pack prompts) executing deterministically over real MCP `stdio` JSON-RPC (`node ./server/dist/index.js`) with zero external API keys required for baseline scoring of routing accuracy, `quick <= 4` question budget, workspace auto-resolution, checklist presence, and `export_spec` safety.
 * **Exit criteria:** Clean single-command install, validated CLI diagnostics, working `.hone/packs/*.yaml` overrides, and measured quality baseline across the evaluation dataset.
 
 ### 8.1 Consolidated Log of Iterative Enhancements (Phases 1–5)
-Beyond the initial baseline design, the following enhancements have been integrated across completed phases or approved for Phase 5:
+Beyond the initial baseline design, the following enhancements have been integrated across all completed phases:
 * **Phases 1–2 (Applied):** Dual-era (`2025` + `2026-07-28` MRTR) stdio negotiation via `serveStdio`; strict exclusion of URL-only `elicitation: { url: {} }` clients; single-pass `answers`/`skip_questions` anti-loop guard; dual `TextContent` `annotations.audience` + verbatim chat presentation directives; level-1/2 multi-stack detection (`Node/TS`, `React/Next/Vue/Tailwind/shadcn`, `Python/uv/FastAPI/Pytest`, `C/CMake/GTest`, `Rust/Cargo`, `Go`) and unsafe-root/secret privacy guards.
 * **Phase 3 (Applied):** Level-2 monorepo subpackage disambiguation (`focusWorkspaceForDomain`); 20s bounded `WorkspaceContext` TTL caching (`scanner.ts`); graceful Elicitation `cancel` default degradation (`elicitation_cancelled_defaults`); `import.meta.url` pack asset resolution.
 * **Phase 4 (Applied):** Weighted `intent_keywords` vs. `trigger_keywords` scoring (`router.ts`); deduplicated dual-pack composition (`composeDomainPacks` + `secondary_domain`) with balanced `2+2` `quick` question selection and `<= 8` `deep` cap (`triage.ts`); workspace-contained `export_spec` tool (`SPEC.md`) with symlink checks and automatic `- [ ]` review checklist enforcement.
-* **Phase 5 (Approved for Implementation):** Deterministic stdio JSON-RPC Python `/evals` harness (`0` external API keys needed for baseline metrics); CLI diagnostic flags (`--version`, `--help`, `--check`) on `hone-mcp`; project-local `.hone/packs/*.yaml` custom Domain Pack loading.
+* **Phase 5 (Applied):** Deterministic stdio JSON-RPC Python `/evals` harness (`0` external API keys needed across 28 cases); CLI diagnostic flags (`--version`, `--help`, `--check`) on `hone-mcp` (`cli.ts`); project-local `.hone/packs/*.yaml` custom Domain Pack loading (`resolveWorkspaceDomainPacks`).
 
 ---
 
